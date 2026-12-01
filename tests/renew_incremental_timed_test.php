@@ -170,8 +170,8 @@ $GLOBALS['xuiTestRenewLookupClient'] = static function($s, $id) use (&$absoluteC
     ];
 };
 $transportOk = xuiProvisionRenew($row3);
-incTimedAssert(!empty($transportOk['ok']) && $absoluteCalls3 === 1,
-    'timed absolute timeout verifies server state without duplicate mutation');
+incTimedAssert(empty($transportOk['ok']) && ($transportOk['code'] ?? '') === 'ambiguous_provision' && $absoluteCalls3 === 1,
+    'timed absolute timeout is held without proof of reset or duplicate mutation');
 
 // 4) Timed purchase cannot silently fall back to legacy volume-only API.
 $row4 = ['ownerUser', $link, '50 گیگ - 30 روز', 'INC-4', '', '', 'درحال بررسی', '', 170103, 'تمدید', '', '', 1];
