@@ -945,6 +945,18 @@ if(!function_exists('renewReservePath')){
                 return $applied;
             }
 
+            $verifyLookup = xuiRenewLookupClient($server, $subId, $subLink);
+            if(($verifyLookup['status'] ?? '') !== 'found'
+                || !is_array($verifyLookup['client'] ?? null)
+                || !xuiRenewVerifyPlanMetadata($verifyLookup['client'], $gb, $days, $anchorMs)){
+                renewReserveUpdateById($id, [
+                    'status' => 'ambiguous',
+                    'last_error' => 'پس از ریست، اطلاعات اشتراک با پلن جدید تطابق ندارد',
+                    'last_check_at' => renewReserveNow(),
+                ]);
+                return ['ok' => false, 'code' => 'ambiguous', 'error' => 'تطابق اشتراک اثبات نشد'];
+            }
+
             $done = renewReserveUpdateById($id, [
                 'status' => 'activated',
                 'activated_at' => renewReserveNow(),
