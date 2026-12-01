@@ -3832,6 +3832,16 @@ if(!function_exists('xuiConfigPath')){
                     return $applied;
                 }
 
+                // Also verify the subscription/config record, independently
+                // of the authoritative counters checked by the reset helper.
+                $verifyLookup = xuiRenewLookupClient($server, $parsed['sub_id'], $subLink);
+                if(($verifyLookup['status'] ?? '') !== 'found'
+                    || !is_array($verifyLookup['client'] ?? null)
+                    || !xuiRenewVerifyPlanMetadata($verifyLookup['client'], $gb, $days, $anchorMs)){
+                    return ['ok' => false, 'code' => 'ambiguous_provision',
+                        'error' => 'پس از ریست، اطلاعات اشتراک با پلن جدید تطابق ندارد'];
+                }
+
                 $renewResult = [
                     'ok' => true,
                     'link' => $link,
