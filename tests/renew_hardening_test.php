@@ -186,7 +186,7 @@ $okRecreate = xuiProvisionRenewRecreate(
 hardAssert(!empty($okRecreate['ok']) && $postCalls4 === 1, 'transport recreate verify uses stored anchor expiry');
 unset($GLOBALS['renewReserveTestNow'], $GLOBALS['xuiTestApiRequest']);
 
-// 5) stale activating recovers via XUI verify without re-apply
+// 5) a stale absolute activation without a persisted result needs review
 $anchor5 = renewReserveNowMs();
 $GLOBALS['xuiTestRenewRuntimeState'] = ['should_activate_now' => true, 'volume_exhausted' => true];
 $GLOBALS['renewReserveTestActivatingGrace'] = 60;
@@ -213,7 +213,7 @@ $GLOBALS['xuiTestRenewLookupClient'] = static fn($s, $id) => [
     ],
 ];
 $staleAct = renewReserveActivateOne(renewReserveLoad()[0]);
-hardAssert(!empty($staleAct['ok']) && $absCalls5 === 0, 'stale activating verified without re-apply');
+hardAssert(empty($staleAct['ok']) && ($staleAct['code'] ?? '') === 'ambiguous' && $absCalls5 === 0, 'stale activation without reset proof is held without re-apply');
 $pendingAfterStale = renewReservePendingOrdered();
 hardAssert(count($pendingAfterStale) >= 0, 'queue readable after stale recovery');
 unset($GLOBALS['renewReserveTestNow'], $GLOBALS['renewReserveTestActivatingGrace'], $GLOBALS['xuiTestApplyRenewPlanAbsolute']);
@@ -314,7 +314,7 @@ hardAssert(
     'persist_failed retains anchor baseline operation'
 );
 
-// 9) retry after >3 minutes keeps anchor (absolute apply receives same anchor)
+// 9) metadata alone never proves a reset; retry preserves the anchor and holds the operation
 $anchor9 = 555000000000;
 $row9 = ['ownerUser', $link, '10 گیگ - 30 روز', 'H-9', '', '', 'درحال بررسی', '', 170019, 'تمدید', '', '', 1];
 $key9 = xuiPaymentRowProvisionKey($row9);
@@ -339,7 +339,7 @@ $GLOBALS['xuiTestRenewLookupClient'] = static fn($s, $id) => [
     'client' => ['email' => 'u1', 'subId' => $id, 'totalGB' => xuiGbToBytes(50), 'expiryTime' => $anchor9 + 86400000 * 30],
 ];
 $recover9 = xuiRenewRecoverProcessingRenew($row9, xuiRenewProvisionStoreRead($key9));
-hardAssert(($recover9['action'] ?? '') === 'finalize' && $seenAnchor === null, 'recovery after 3m does not re-apply absolute');
+hardAssert(($recover9['action'] ?? '') === 'ambiguous' && $seenAnchor === null, 'recovery after 3m cannot finalize without reset proof');
 hardAssert(intval(xuiRenewProvisionStoreRead($key9)['activation_anchor_ms'] ?? 0) === $anchor9, 'anchor unchanged in store after recovery path');
 
 $anchorRetry = 777000000001;
@@ -380,7 +380,7 @@ renewReserveActivateOne(renewReserveLoad()[0]);
 $firstAnchor = $seenAnchor;
 $seenAnchor = null;
 renewReserveActivateOne(renewReserveLoad()[0]);
-hardAssert($firstAnchor === $anchorRetry && $seenAnchor === $anchorRetry, 'retry after transport reuses stored activation anchor');
+hardAssert($firstAnchor === $anchorRetry && $seenAnchor === null && $applyCount9 === 1 && (renewReserveLoad()[0]['status'] ?? '') === 'ambiguous', 'timeout holds reservation and never sends another reset');
 
 if($fail > 0){
     fwrite(STDERR, "\n{$fail} hardening test(s) failed\n");
