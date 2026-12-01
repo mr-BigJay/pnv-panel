@@ -84,12 +84,11 @@ pre_res = replace(pre_res, new_decision, old_decision, "reverse decision")
 pre_res = replace(pre_res, fn(src_reserve, "renewReserveActivateQueuedUnlimited"), "", "reverse queued helper")
 new_rec_fn = fn(src_reserve, "renewReserveRecoverStaleActivating")
 start = new_rec_fn.find("        $client = $lookup['client'];\n\n        // Legacy time-unlimited reservations")
-stop = new_rec_fn.find("        if(xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs)){", start)
+end_marker = "        // Without a persisted activated result the reset may have succeeded"
+stop = new_rec_fn.find(end_marker, start)
 assert start >= 0 and stop > start
-new_stale = new_rec_fn[start:stop] + "        if(xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs)){"
-old_stale = """        $client = $lookup['client'];
-
-        if(xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs)){"""
+new_stale = new_rec_fn[start:stop] + end_marker
+old_stale = "        $client = $lookup['client'];\n\n" + end_marker
 pre_res = replace(pre_res,new_stale,old_stale,"reverse queued stale recovery")
 act = fn(src_reserve, "renewReserveActivateOne")
 start = act.find("            $client = $lookup['client'] ?? null;\n\n            // Existing reservations")
