@@ -125,7 +125,7 @@ file_put_contents(getenv('PNV_RENEW_RESERVE_PATH'), json_encode([
 $pending6 = renewReservePendingOrdered();
 faultAssert(count($pending6) === 0, 'ambiguous head blocks next reserved');
 
-// 7) transport after successful absolute activation
+// 7) matching metadata after transport error does not prove a reset
 file_put_contents(getenv('PNV_RENEW_RESERVE_PATH'), json_encode([[
     'id' => 'rsv_transport', 'status' => 'reserved', 'queue_key' => 'qk7', 'reserved_at' => 1,
     'username' => 'ownerUser', 'sub_id' => 'abc1234567890ab', 'sub_link' => $link,
@@ -148,7 +148,7 @@ $GLOBALS['xuiTestRenewLookupClient'] = static fn($s, $id) => [
 ];
 $GLOBALS['xuiTestApplyRenewPlanAbsolute'] = static fn() => ['ok' => false, 'code' => 'transport_error', 'error' => 'timeout'];
 $act7 = renewReserveActivateOne(renewReserveLoad()[0]);
-faultAssert(!empty($act7['ok']), 'transport verify activates when plan already applied');
+faultAssert(empty($act7['ok']) && ($act7['code'] ?? '') === 'ambiguous' && (renewReserveLoad()[0]['status'] ?? '') === 'ambiguous', 'transport with matching plan is held without proof of reset');
 
 // 8) activated save fail after XUI success returns persist_failed
 $GLOBALS['xuiTestApplyRenewPlanAbsolute'] = static fn() => ['ok' => true, 'method' => 'mock'];

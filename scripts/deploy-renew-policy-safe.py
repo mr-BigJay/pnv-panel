@@ -121,11 +121,20 @@ def patch_reserve(live, source):
         // Legacy time-unlimited reservations are additive, never absolute."""
     source_fn = function_block(source, "renewReserveRecoverStaleActivating")
     a = source_fn.find(new_recovery_start)
-    b = source_fn.find("        if(xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs)){", a)
+    old_end = "        if(xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs)){"
+    new_end = "        // Without a persisted activated result the reset may have succeeded"
+    b = source_fn.find(old_end, a)
+    if b < 0:
+        b = source_fn.find(new_end, a)
     if a < 0 or b < 0:
         raise RuntimeError("STOP missing safe stale recovery in source")
-    new_recovery = source_fn[a:b] + "        if(xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs)){"
-    live = replace_exact(live, old_recovery, new_recovery, "stale queued volume verification")
+    prefix = source_fn[a:b]
+    if prefix not in live:
+        if new_end in live:
+            old_recovery = "        $client = $lookup['client'];\n\n" + new_end
+            live = replace_exact(live, old_recovery, prefix + new_end, "stale queued volume verification")
+        else:
+            live = replace_exact(live, old_recovery, prefix + old_end, "stale queued volume verification")
 
     old_queue = """            $client = $lookup['client'] ?? null;
             $runtime = xuiRenewAnalyzeRuntimeState($server, $client, $subLink);"""

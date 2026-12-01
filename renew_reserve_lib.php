@@ -636,46 +636,9 @@ if(!function_exists('renewReservePath')){
             return ['ok' => false, 'code' => 'ambiguous', 'error' => 'نیاز به بررسی دستی افزایش حجم'];
         }
 
-        if(xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs)){
-            $done = renewReserveUpdateById($id, [
-                'status' => 'activated',
-                'activated_at' => renewReserveNow(),
-                'last_check_at' => renewReserveNow(),
-                'last_check_note' => 'recovered_stale_activating',
-                'activation_op_id' => $opId !== '' ? $opId : ($fresh['activation_op_id'] ?? ''),
-            ]);
-
-            if(!is_array($done)){
-                return [
-                    'ok' => false,
-                    'code' => 'persist_failed',
-                    'error' => 'فعال‌سازی تأیید شد اما ذخیره activated ناموفق بود',
-                    'recoverable' => true,
-                ];
-            }
-
-            return ['ok' => true, 'reserve_id' => $id, 'method' => 'recover_stale_activating'];
-        }
-
-        $runtime = xuiRenewAnalyzeRuntimeState($server, $client, $subLink);
-
-        if(!empty($runtime['should_activate_now']) && empty($runtime['ambiguous'])){
-            $reopened = renewReserveUpdateById($id, [
-                'status' => 'reserved',
-                'activating_at' => 0,
-                'last_error' => '',
-                'last_check_at' => renewReserveNow(),
-                'last_check_note' => 'stale_no_apply_detected',
-                'activation_anchor_ms' => $anchorMs,
-            ]);
-
-            if(!is_array($reopened)){
-                return ['ok' => false, 'code' => 'persist_failed', 'error' => 'ذخیره وضعیت reserved ناموفق بود'];
-            }
-
-            return ['ok' => false, 'skipped' => true, 'reason' => 'stale_reopened_for_retry'];
-        }
-
+        // Without a persisted activated result the reset may have succeeded
+        // before the worker died. Metadata alone does not establish delivery.
+        // Never reopen the reservation for a second reset.
         renewReserveUpdateById($id, [
             'status' => 'ambiguous',
             'last_error' => 'فعال‌سازی قبلی نامشخص ماند',
@@ -966,81 +929,32 @@ if(!function_exists('renewReservePath')){
                 return ['ok' => false, 'error' => 'ثبت وضعیت activating ناموفق بود', 'code' => 'persist_failed'];
             }
 
-            $applied = xuiApplyRenewPlanAbsolute($server, $client, $gb, $days, $anchorMs);
-            $applyDiag = function_exists('xuiApplyRenewDiagSummary')
-                ? xuiApplyRenewDiagSummary($applied)
-                : trim((string)($applied['error'] ?? ''));
+            $applied = xuiApplyRenewPlanWithReset($server, $client, $gb, $days, $anchorMs);
 
             if(empty($applied['ok'])){
                 $code = trim((string)($applied['code'] ?? ''));
-
-                if($code === 'transport_error'){
-                    $verifyLookup = xuiRenewLookupClient($server, $subId, $subLink);
-
-                    if(($verifyLookup['status'] ?? '') === 'found' && is_array($verifyLookup['client'] ?? null)){
-                        if(xuiRenewVerifyAbsolutePlan($verifyLookup['client'], $gb, $days, $anchorMs)){
-                            $done = renewReserveUpdateById($id, [
-                                'status' => 'activated',
-                                'activated_at' => renewReserveNow(),
-                                'last_check_at' => renewReserveNow(),
-                                'last_check_note' => 'verified_after_transport',
-                                'activation_op_id' => $opId,
-                            ]);
-
-                            if(!is_array($done)){
-                                return ['ok' => false, 'code' => 'persist_failed', 'error' => 'فعال‌سازی تأیید شد اما ذخیره ناموفق بود'];
-                            }
-
-                            return ['ok' => true, 'reserve_id' => $id, 'method' => 'verify_after_transport'];
-                        }
-
-                        renewReserveUpdateById($id, [
-                            'status' => 'reserved',
-                            'last_error' => $applyDiag !== '' ? $applyDiag : 'updateClient failed; XUI unchanged after transport',
-                            'last_check_at' => renewReserveNow(),
-                            'last_check_note' => 'transport_no_change',
-                        ]);
-
-                        return [
-                            'ok' => false,
-                            'code' => 'api_error',
-                            'error' => 'تغییر اعمال نشده؛ retry امن',
-                            'apply_diag' => $applied['attempts'] ?? [],
-                        ];
-                    }
-
-                    renewReserveUpdateById($id, [
-                        'status' => 'ambiguous',
-                        'last_error' => 'نتیجه فعال‌سازی پس از timeout نامشخص است',
-                        'last_check_at' => renewReserveNow(),
-                    ]);
-
-                    return ['ok' => false, 'code' => 'ambiguous', 'error' => 'فعال‌سازی نامشخص'];
-                }
-
+                $ambiguous = in_array($code, ['transport_error', 'ambiguous_provision'], true);
                 renewReserveUpdateById($id, [
-                    'status' => 'activation_failed',
-                    'last_error' => $applyDiag !== '' ? $applyDiag : ($applied['error'] ?? 'فعال‌سازی ناموفق'),
+                    'status' => $ambiguous ? 'ambiguous' : 'activation_failed',
+                    'last_error' => $applied['error'] ?? 'فعال‌سازی ناموفق',
                     'last_check_at' => renewReserveNow(),
                 ]);
-
+                if($ambiguous){
+                    return array_merge($applied, ['code' => 'ambiguous']);
+                }
                 return $applied;
             }
 
             $verifyLookup = xuiRenewLookupClient($server, $subId, $subLink);
-
-            if(
-                ($verifyLookup['status'] ?? '') !== 'found'
+            if(($verifyLookup['status'] ?? '') !== 'found'
                 || !is_array($verifyLookup['client'] ?? null)
-                || !xuiRenewVerifyAbsolutePlan($verifyLookup['client'], $gb, $days, $anchorMs)
-            ){
+                || !xuiRenewVerifyPlanMetadata($verifyLookup['client'], $gb, $days, $anchorMs)){
                 renewReserveUpdateById($id, [
                     'status' => 'ambiguous',
-                    'last_error' => 'پاسخ API موفق بود اما تطابق پلن روی سرور اثبات نشد',
+                    'last_error' => 'پس از ریست، اطلاعات اشتراک با پلن جدید تطابق ندارد',
                     'last_check_at' => renewReserveNow(),
                 ]);
-
-                return ['ok' => false, 'code' => 'ambiguous', 'error' => 'تطابق پلن اثبات نشد'];
+                return ['ok' => false, 'code' => 'ambiguous', 'error' => 'تطابق اشتراک اثبات نشد'];
             }
 
             $done = renewReserveUpdateById($id, [
@@ -1048,6 +962,8 @@ if(!function_exists('renewReservePath')){
                 'activated_at' => renewReserveNow(),
                 'last_check_at' => renewReserveNow(),
                 'last_check_note' => 'ok',
+                'traffic_reset_verified' => !empty($applied['traffic_reset_verified']),
+                'verified_used_bytes' => $applied['verified_used_bytes'] ?? null,
                 'activation_op_id' => $opId,
             ]);
 

@@ -1029,7 +1029,7 @@ if(!function_exists('xuiConfigPath')){
             'tgId' => $client['tgId'] ?? 0,
             'comment' => (string)($client['comment'] ?? ''),
             'flow' => (string)($client['flow'] ?? ''),
-            'reset' => 1,
+            'reset' => 0,
         ];
 
         if(isset($client['alterId'])){
@@ -1049,7 +1049,7 @@ if(!function_exists('xuiConfigPath')){
             'subId' => trim((string)($client['subId'] ?? '')),
             'tgId' => intval($client['tgId'] ?? 0),
             'comment' => (string)($client['comment'] ?? ''),
-            'reset' => 1,
+            'reset' => 0,
         ];
 
         // Newer 3x-ui clients/update is a full-row replacement, not a PATCH.
@@ -2090,7 +2090,7 @@ if(!function_exists('xuiConfigPath')){
 
         $updated['totalGB'] = xuiClientTotalBytes($normalized) + $addBytes;
         $updated['enable'] = true;
-        $updated['reset'] = 1;
+        $updated['reset'] = intval($normalized['reset'] ?? 0);
 
         $path = '/panel/api/inbounds/updateClient/' . rawurlencode($clientId);
         $settings = json_encode(['clients' => [$updated]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -2384,7 +2384,7 @@ if(!function_exists('xuiConfigPath')){
         return false;
     }
 
-    function xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs = null){
+    function xuiRenewVerifyPlanMetadata($client, $gb, $days, $anchorMs = null){
         $snap = xuiRenewClientSnapshot($client);
         $targetBytes = xuiGbToBytes($gb);
         $tolerance = 16 * 1024 * 1024;
@@ -2413,6 +2413,124 @@ if(!function_exists('xuiConfigPath')){
         return abs($actualExpiry - $expectedExpiry) <= 180000;
     }
 
+
+    /**
+     * Read counters directly from the traffic API. A config record without
+     * counters is never proof that consumption is zero.
+     */
+    function xuiReadAbsoluteRenewTraffic($server, array $client){
+        $email = trim((string)($client['email'] ?? ''));
+        if($email === ''){
+            return null;
+        }
+        $r = xuiApiRequest($server, 'GET', '/panel/api/clients/traffic/' . rawurlencode($email));
+        if(empty($r['success']) && in_array(intval($r['http'] ?? 0), [404, 405], true)){
+            $r = xuiApiRequest($server, 'GET', '/panel/api/inbounds/getClientTraffics/' . rawurlencode($email));
+        }
+        $traffic = $r['obj'] ?? null;
+        if(empty($r['success']) || !is_array($traffic)
+            || trim((string)($traffic['email'] ?? '')) !== $email){
+            return null;
+        }
+        foreach(['subId' => 'subId', 'uuid' => 'id'] as $remoteKey => $localKey){
+            $remote = trim((string)($traffic[$remoteKey] ?? ''));
+            $local = trim((string)($client[$localKey] ?? ''));
+            if($remote !== '' && $local !== '' && !ctype_digit($local) && $remote !== $local){
+                return null;
+            }
+        }
+        foreach(['total', 'expiryTime', 'up', 'down'] as $key){
+            if(!isset($traffic[$key]) || !is_numeric($traffic[$key]) || floatval($traffic[$key]) < 0){
+                return null;
+            }
+        }
+        // Do not mix in stale totalGB or used fields from settings/other APIs.
+        return [
+            'email' => $email,
+            'total' => intval($traffic['total']),
+            'expiryTime' => intval($traffic['expiryTime']),
+            'up' => intval($traffic['up']),
+            'down' => intval($traffic['down']),
+            'enable' => $traffic['enable'] ?? null,
+        ];
+    }
+
+    function xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs = null){
+        if(!is_array($client) || xuiGbToBytes($gb) <= 0
+            || !in_array($client['enable'] ?? null, [true, 1, '1'], true)
+            || !isset($client['up'], $client['down'])
+            || !is_numeric($client['up']) || !is_numeric($client['down'])
+            || floatval($client['up']) < 0 || floatval($client['down']) < 0
+            || !xuiRenewVerifyPlanMetadata($client, $gb, $days, $anchorMs)){
+            return false;
+        }
+        $used = floatval($client['up']) + floatval($client['down']);
+        // Allow a small amount of real traffic between reset and verification.
+        // Never accept a depleted service or merely matching quota/expiry.
+        return $used < xuiGbToBytes($gb) && $used <= 64 * 1024 * 1024;
+    }
+
+    /**
+     * The caller persists its operation-start marker BEFORE invoking this.
+     * Never replay a reset after an unknown response. If completion cannot
+     * be persisted or verified, recovery must hold for operator review.
+     */
+    function xuiApplyRenewPlanWithReset($server, $client, $gb, $days, $anchorMs){
+        if(!is_array($client) || trim((string)($client['email'] ?? '')) === ''
+            || trim((string)($client['subId'] ?? '')) === ''
+            || intval($days) <= 0 || intval($anchorMs) <= 0 || xuiGbToBytes($gb) <= 0){
+            return ['ok' => false, 'code' => 'invalid_client_identity', 'error' => 'اطلاعات فعال‌سازی پلن ناقص است'];
+        }
+
+        // Test hook represents the entire remote operation; production always
+        // executes and verifies the explicit reset below.
+        if(!empty($GLOBALS['xuiTestApplyRenewPlanAbsolute']) && is_callable($GLOBALS['xuiTestApplyRenewPlanAbsolute'])){
+            return $GLOBALS['xuiTestApplyRenewPlanAbsolute']($server, $client, $gb, $days, $anchorMs);
+        }
+
+        $applied = xuiApplyRenewPlanAbsolute($server, $client, $gb, $days, $anchorMs);
+        if(empty($applied['ok'])){
+            if(($applied['code'] ?? '') === 'transport_error'){
+                $applied['code'] = 'ambiguous_provision';
+            }
+            return $applied;
+        }
+        $attempts = $applied['attempts'] ?? [];
+        $before = xuiReadAbsoluteRenewTraffic($server, $client);
+        if(!is_array($before) || !xuiRenewVerifyPlanMetadata($before, $gb, $days, $anchorMs)){
+            return ['ok' => false, 'code' => 'ambiguous_provision', 'error' => 'پیش از ریست، حجم و اعتبار جدید در آمار ترافیک تأیید نشد', 'attempts' => $attempts];
+        }
+
+        $email = trim((string)$client['email']);
+        $path = '/panel/api/clients/resetTraffic/' . rawurlencode($email);
+        $reset = xuiApiRequest($server, 'POST', $path);
+        $attempts[] = xuiApiAttemptDiag($path, $reset);
+        // Fallback only for a definitively unsupported route; never after
+        // timeout, 5xx, or a 200 response with success:false.
+        if(empty($reset['success']) && in_array(intval($reset['http'] ?? 0), [404, 405], true)){
+            $inboundId = intval($client['_inbound_id'] ?? ($server['inbound_id'] ?? 0));
+            if($inboundId > 0){
+                $path = '/panel/api/inbounds/' . $inboundId . '/resetClientTraffic/' . rawurlencode($email);
+                $reset = xuiApiRequest($server, 'POST', $path);
+                $attempts[] = xuiApiAttemptDiag($path, $reset);
+            }
+        }
+        if(empty($reset['success'])){
+            return ['ok' => false, 'code' => 'ambiguous_provision', 'error' => 'نتیجه ریست ترافیک تأیید نشد؛ تکرار خودکار ممنوع', 'attempts' => $attempts];
+        }
+
+        $after = xuiReadAbsoluteRenewTraffic($server, $client);
+        if(!xuiRenewVerifyAbsolutePlan($after, $gb, $days, $anchorMs)){
+            return ['ok' => false, 'code' => 'ambiguous_provision', 'error' => 'ریست مصرف یا فعال بودن سرویس در آمار واقعی تأیید نشد', 'attempts' => $attempts];
+        }
+
+        return array_merge($applied, [
+            'attempts' => $attempts,
+            'traffic_reset_verified' => true,
+            'verified_used_bytes' => intval($after['up']) + intval($after['down']),
+        ]);
+    }
+
     function xuiRenewVerifyRecreateClient($client, $gb, $days, $subIdWanted, $anchorMs = null){
         $snap = xuiRenewClientSnapshot($client);
 
@@ -2424,7 +2542,7 @@ if(!function_exists('xuiConfigPath')){
             $anchorMs = function_exists('renewReserveNowMs') ? renewReserveNowMs() : (int)(microtime(true) * 1000);
         }
 
-        return xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs);
+        return xuiRenewVerifyPlanMetadata($client, $gb, $days, $anchorMs);
     }
 
     function xuiRenewLog($event, array $context = []){
@@ -2769,9 +2887,11 @@ if(!function_exists('xuiConfigPath')){
             $method = 'recover_incremental';
         }
         elseif($operation === 'absolute' || $phase === 'renew_absolute_started'){
-            $anchorMs = intval($stored['activation_anchor_ms'] ?? 0);
-            $verified = xuiRenewVerifyAbsolutePlan($client, $gb, $days, $anchorMs > 0 ? $anchorMs : null);
-            $method = 'recover_absolute';
+            return [
+                'action' => 'ambiguous',
+                'error' => 'ریست ترافیک این تمدید قبلاً ثبت قطعی نشده؛ برای جلوگیری از ریست مجدد، بررسی دستی لازم است',
+                'code' => 'ambiguous_provision',
+            ];
         }
         elseif($operation === 'recreate' || $phase === 'renew_recreate_started'){
             $anchorMs = intval($stored['activation_anchor_ms'] ?? 0);
@@ -3701,42 +3821,25 @@ if(!function_exists('xuiConfigPath')){
                     ];
                 }
 
-                $applied = xuiApplyRenewPlanAbsolute($server, $client, $gb, $days, $anchorMs);
+                $applied = xuiApplyRenewPlanWithReset($server, $client, $gb, $days, $anchorMs);
 
                 if(empty($applied['ok'])){
-                    $failCode = trim((string)($applied['code'] ?? ''));
-
-                    if($failCode === 'transport_error'){
-                        $verifyLookup = xuiRenewLookupClient($server, $parsed['sub_id'], $subLink);
-
-                        if(
-                            ($verifyLookup['status'] ?? '') === 'found'
-                            && is_array($verifyLookup['client'] ?? null)
-                            && xuiRenewVerifyAbsolutePlan($verifyLookup['client'], $gb, $days, $anchorMs)
-                        ){
-                            $applied = ['ok' => true, 'method' => 'verify_after_transport'];
-                        }
-                        else{
-                            return $applied;
-                        }
+                    // An update/reset may already have reached the server.
+                    // Do not infer completion from metadata or allow replay.
+                    if(($applied['code'] ?? '') === 'transport_error'){
+                        $applied['code'] = 'ambiguous_provision';
                     }
-                    else{
-                        return $applied;
-                    }
+                    return $applied;
                 }
 
+                // Also verify the subscription/config record, independently
+                // of the authoritative counters checked by the reset helper.
                 $verifyLookup = xuiRenewLookupClient($server, $parsed['sub_id'], $subLink);
-
-                if(
-                    ($verifyLookup['status'] ?? '') !== 'found'
+                if(($verifyLookup['status'] ?? '') !== 'found'
                     || !is_array($verifyLookup['client'] ?? null)
-                    || !xuiRenewVerifyAbsolutePlan($verifyLookup['client'], $gb, $days, $anchorMs)
-                ){
-                    return [
-                        'ok' => false,
-                        'error' => 'پس از فعال‌سازی، حجم یا تاریخ انقضا روی 3x-ui با پلن تطابق ندارد',
-                        'code' => 'ambiguous_provision',
-                    ];
+                    || !xuiRenewVerifyPlanMetadata($verifyLookup['client'], $gb, $days, $anchorMs)){
+                    return ['ok' => false, 'code' => 'ambiguous_provision',
+                        'error' => 'پس از ریست، اطلاعات اشتراک با پلن جدید تطابق ندارد'];
                 }
 
                 $renewResult = [
@@ -3749,6 +3852,8 @@ if(!function_exists('xuiConfigPath')){
                     'renew_outcome' => 'renewed',
                     'user_renew_message' => xuiRenewUserMessageRenewed(),
                     'method' => $applied['method'] ?? 'absolute',
+                    'traffic_reset_verified' => !empty($applied['traffic_reset_verified']),
+                    'verified_used_bytes' => $applied['verified_used_bytes'] ?? null,
                 ];
 
                 if(!xuiRenewProvisionStoreMarkComplete($paymentRow, $renewResult)){
