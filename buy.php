@@ -46,7 +46,16 @@ $h = static function($v){
 <link rel="stylesheet" href="plan_step_ui.css?v=24">
 <style>
 .topBar .userBackSpacer:has(#checkoutHome){visibility:visible;pointer-events:auto;display:grid;align-items:center}
-#checkoutHome{color:#e2e8f0;text-decoration:none;padding:8px;border:1px solid #475569;border-radius:10px}
+#checkoutHome{
+background:rgba(34,197,94,.14);
+border:1px solid rgba(34,197,94,.35);
+box-shadow:0 0 18px rgba(34,197,94,.18);
+color:#4ade80;
+border-radius:10px;
+padding:8px;
+text-decoration:none;
+}
+#checkoutHome:not([hidden]){display:grid;place-items:center}
 </style>
 </head>
 <body>
