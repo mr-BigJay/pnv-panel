@@ -6,18 +6,21 @@ require_once __DIR__ . '/subscription_lib.php';
 function pnvPendingCheckouts(string $username): array
 {
     $orders = ['خرید' => [], 'تمدید' => []];
-    $received = [];
+    $openOrders = [];
+    $now = time();
 
     foreach(instantPayLoad() as $item){
-        if(($item['user'] ?? '') !== $username
-            || !in_array($item['status'] ?? '', ['payment_received', 'processing'], true)
-            || empty($item['id'])){
+        $type = instantPayNormalizeType($item['type'] ?? '');
+        $status = $item['status'] ?? '';
+        $awaitingPayment = $type === 'تمدید' && $status === 'waiting'
+            && intval($item['expires_at'] ?? 0) > $now;
+        if(($item['user'] ?? '') !== $username || empty($item['id'])
+            || (!$awaitingPayment && !in_array($status, ['payment_received', 'processing'], true))){
             continue;
         }
 
-        $type = instantPayNormalizeType($item['type'] ?? '');
         $key = $type . ':' . intval($item['created_at'] ?? 0) . ':' . instantPayTrackingCode($item);
-        $received[$key] = $item;
+        $openOrders[$key] = $item;
     }
 
     $file = pnvPaymentsCsvPath();
@@ -38,7 +41,7 @@ function pnvPendingCheckouts(string $username): array
 
         $type = instantPayNormalizeType($rowType);
         $key = $type . ':' . intval($row[8] ?? 0) . ':' . instantPayNormalizeTracking($tracking);
-        $item = $received[$key] ?? null;
+        $item = $openOrders[$key] ?? null;
         if(strpos($tracking, 'AUTO-') === 0
             && (!$item || !instantPayInstantOrderMatchesCsvRow($item, $row))){
             continue;
@@ -48,12 +51,17 @@ function pnvPendingCheckouts(string $username): array
         $id = $instantId !== ''
             ? $instantId
             : 'manual-' . hash('sha256', serialize(array_slice($row, 0, 6)));
+        $payment = $item ? instantPayPublicView($item) : [];
         $orders[$type][$id] = [
             'id' => $id,
             'instant_id' => $instantId,
             'plan' => (string)($row[2] ?? ''),
             'tracking' => $tracking,
-            'amount_text' => $item ? instantPayPublicView($item)['amount_text'] : '',
+            'amount_text' => $payment['amount_text'] ?? '',
+            'awaiting_payment' => ($payment['status'] ?? '') === 'waiting',
+            'remaining' => $payment['remaining'] ?? 0,
+            'card' => $payment['card'] ?? '',
+            'card_name' => $payment['card_name'] ?? '',
             'created_at' => intval($row[8] ?? 0),
         ];
     }
