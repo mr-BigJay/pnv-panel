@@ -568,10 +568,21 @@ max-width:360px;
 .dashChip b{font-size:11px}
 .dashItem{min-height:36px;padding:7px 10px}
 }
-.payNotice,#paymentNotice{border:1px solid #a87b23;background:#302818;color:#ffdf91;border-radius:12px;padding:10px;font:inherit}
-#paymentNotice{max-width:min(360px,85vw);line-height:1.8}
-#paymentNotice::backdrop{background:#0009}
-#paymentNotice a{color:#a5ddff}
+.payNotice,#paymentNotice{box-sizing:border-box;font:inherit;color:#e4eceb}
+.payNotice{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 14px;background:#17242a;border:1px solid #34464b;border-radius:12px;text-align:start;cursor:pointer}
+.payNotice::before{content:"";width:7px;height:7px;border-radius:50%;background:#79d3ae;box-shadow:0 0 0 4px #223a34}
+.payNotice::after{content:"‹";margin-inline-start:auto;color:#baccc6;font:20px sans-serif}
+#paymentNotice{width:min(380px,calc(100vw - 32px));max-height:85dvh;margin:auto;padding:20px;border:1px solid #34434c;border-radius:18px;background:#141e25;box-shadow:0 20px 70px #0007;overflow-y:auto;text-align:start}
+#paymentNotice::backdrop{background:rgba(5,11,15,.74)}
+#paymentNotice strong{display:block;color:#f1f5f4;font-size:17px}
+#paymentNotice p{margin:12px 0;color:#c4cfd2;font-size:14px;line-height:1.95;text-align:justify;text-align-last:start}
+.payNoticeActions{display:flex;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid #2c3941}
+.payNoticeActions form{margin:0}
+.payNoticeActions a,.payNoticeActions button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;font:inherit;text-decoration:none;cursor:pointer}
+.payNoticeActions a{flex:1;background:#213b33;color:#c2f0d7;border:1px solid #416451}
+.payNoticeActions button{color:#d8e1e4;background:#202c35;border:1px solid #394852}
+.payNotice:hover,.payNoticeActions a:hover,.payNoticeActions button:hover{filter:brightness(1.12)}
+.payNotice:focus-visible,.payNoticeActions :focus-visible{outline:2px solid #8bdfb8;outline-offset:2px}
 .dashChip.is-pending{position:relative}
 .dashOrbit{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .dashOrbit rect{fill:none;stroke:#77fbea;stroke-width:2;stroke-dasharray:20 80;animation:orbitDash 1.8s linear infinite}
@@ -638,14 +649,16 @@ max-width:360px;
 </div>
 
 <?php if(array_filter($pendingCheckouts)){ ?>
-<button class="payNotice" type="button" onclick="document.getElementById('paymentNotice').showModal()">پرداخت در انتظار پرداخت یا تأیید دارید ‹</button>
+<button class="payNotice" type="button" onclick="document.getElementById('paymentNotice').showModal()">پرداخت در انتظار تکمیل یا تأیید</button>
 <dialog id="paymentNotice" dir="rtl">
 <strong>پیگیری پرداخت</strong>
 <p>اگر به داشبورد برگشتی، روی دکمهٔ رنگی خرید یا تمدید زیر نامت بزن تا همان پرداخت را ادامه بدهی.</p>
 <p>اگر واریز کردی و اشتراک هنوز فعال نشده، ممکن است اطلاعات بانک با تأخیر برسد. در حالت آفلاین، پرداخت برای تأیید دستی تا یک ساعت پیگیری می‌شود. دوباره واریز نکن.</p>
 <p>اگر بعد از یک ساعت تأیید نشد، کد پیگیری را برای پشتیبانی بفرست.</p>
+<div class="payNoticeActions">
 <a href="support.php">پیام به پشتیبانی</a>
 <form method="dialog"><button>بستن</button></form>
+</div>
 </dialog>
 <?php } ?>
 <div class="dashPrimaryGrid">
