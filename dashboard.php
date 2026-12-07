@@ -9,23 +9,41 @@ if(!isset($_SESSION['user'])){
 
 $user = $_SESSION['user'];
 $hasUnreadSupport = false;
-$approvedSubs = 0;
-$pendingBuys = 0;
-$pendingRenews = 0;
 $avatarUrl = '';
 
 require_once __DIR__ . '/profile_lib.php';
 require_once __DIR__ . '/subscription_lib.php';
 require_once __DIR__ . '/support_lib.php';
 require_once __DIR__ . '/dashboard_lib.php';
+require_once __DIR__ . '/sub_usage_lib.php';
+require_once __DIR__ . '/checkout_pending_lib.php';
 
 $avatarUrl = profileGetUserAvatar($user);
 $hasUnreadSupport = supportUserHasUnread($user);
 
-$dashStats = pnvDashboardUserPaymentStats($user);
-$approvedSubs = intval($dashStats['approved_subs'] ?? 0);
-$pendingBuys = intval($dashStats['pending_buys'] ?? 0);
-$pendingRenews = intval($dashStats['pending_renews'] ?? 0);
+$pendingCheckouts = pnvPendingCheckouts($user);
+$subscriptionLinks = [];
+foreach(pnvLoadUserActiveSubscriptions($user, false) as $subscription){
+    $link = subUsageSanitizeLink($subscription['link'] ?? '');
+    if($link !== ''){
+        $subscriptionLinks[subUsageCacheKey($link)] = $link;
+    }
+}
+
+$subscriptionStates = [];
+$linksToRefresh = [];
+$usageCache = subUsageLoadCache();
+$now = time();
+foreach($subscriptionLinks as $key => $link){
+    $cached = $usageCache[$key] ?? null;
+    $subscriptionStates[$key] = subUsageIsDisplayExpired($cached);
+    $age = $now - intval($cached['updated_at'] ?? 0);
+    if(!subUsageCacheIsUsable($cached, false, $age, subUsageTtlSeconds())){
+        $linksToRefresh[] = $link;
+    }
+}
+$inactiveSubs = count(array_filter($subscriptionStates));
+$activeSubs = count($subscriptionStates) - $inactiveSubs;
 
 function dashH($value){
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
@@ -62,14 +80,13 @@ overflow:hidden;
 body.userPanel--dashboard{
 margin:0;
 min-height:100dvh;
-height:100dvh;
 padding:14px 12px !important;
 padding-top:max(14px, env(safe-area-inset-top)) !important;
 padding-bottom:max(14px, env(safe-area-inset-bottom)) !important;
 display:flex;
 flex-direction:column;
 align-items:stretch;
-overflow:hidden;
+overflow-y:auto;
 box-sizing:border-box;
 }
 .dashPage{
@@ -217,10 +234,37 @@ word-break:break-word;
 line-height:1.3;
 }
 .dashStatsInline{
-display:flex;
-flex-wrap:wrap;
-gap:6px;
+display:grid;
+grid-template-columns:repeat(2,minmax(0,1fr));
+gap:8px;
 }
+@property --dash-progress-angle{
+syntax:"<angle>";
+inherits:false;
+initial-value:0deg;
+}
+@keyframes dashPaymentProgress{
+to{--dash-progress-angle:360deg}
+}
+.dashChip.is-pending{
+border-color:transparent;
+background:linear-gradient(#1b2636,#1b2636) padding-box,
+conic-gradient(from var(--dash-progress-angle,0deg),#304553 55%,#38bdf8 82%,#86efac) border-box;
+animation:dashPaymentProgress 2.4s linear infinite;
+}
+@media (prefers-reduced-motion:reduce){
+.dashChip.is-pending{animation:none}
+}
+.dashChip:focus-visible,.dashPendingList a:focus-visible{
+outline:2px solid #93c5fd;
+outline-offset:2px;
+}
+.dashPendingGroup summary{cursor:pointer;list-style:none}
+.dashPendingGroup summary::-webkit-details-marker{display:none}
+.dashPendingGroup{min-width:0}
+.dashPendingList{display:grid;gap:6px;margin:6px 0 0;padding:0;list-style:none}
+.dashPendingList a{display:block;color:#bfdbfe;font-size:11px;overflow-wrap:anywhere}
+
 .dashChip{
 display:inline-flex;
 align-items:center;
@@ -232,7 +276,9 @@ border:1px solid rgba(148,163,184,.12);
 font-size:10px;
 color:#94a3b8;
 line-height:1.3;
-white-space:nowrap;
+justify-content:center;
+text-align:center;
+text-decoration:none;
 }
 .dashChip b{
 color:#4ade80;
@@ -553,9 +599,28 @@ max-width:360px;
 <div class="dashNameRow">
 <p class="dashUser"><?php echo dashH($user); ?></p>
 <div class="dashStatsInline">
-<span class="dashChip"><b><?php echo (int)$approvedSubs; ?></b> اشتراک فعال</span>
-<span class="dashChip"><b><?php echo (int)$pendingBuys; ?></b> خرید در انتظار</span>
-<span class="dashChip"><b><?php echo (int)$pendingRenews; ?></b> تمدید در انتظار</span>
+<span class="dashChip"><b id="dashActiveCount"><?php echo $activeSubs; ?></b> اشتراک فعال</span>
+<span class="dashChip"><b id="dashInactiveCount"><?php echo $inactiveSubs; ?></b> اشتراک غیرفعال</span>
+<?php foreach(['تمدید' => 'renew.php', 'خرید' => 'buy.php'] as $type => $page){
+    $orders = $pendingCheckouts[$type];
+    $count = count($orders);
+    $label = $type . ' در انتظار';
+    if($count === 0){ ?>
+<span class="dashChip"><b>0</b> <?php echo dashH($label); ?></span>
+<?php } elseif($count === 1){
+    $order = reset($orders); ?>
+<a class="dashChip is-pending" href="<?php echo dashH($page . '?pending=' . rawurlencode($order['id'])); ?>"><b>1</b> <?php echo dashH($label); ?></a>
+<?php } else { ?>
+<details class="dashPendingGroup">
+<summary class="dashChip is-pending"><b><?php echo $count; ?></b> <?php echo dashH($label); ?></summary>
+<ul class="dashPendingList">
+<?php foreach($orders as $order){ ?>
+<li><a href="<?php echo dashH($page . '?pending=' . rawurlencode($order['id'])); ?>"><?php echo dashH(trim($order['plan'] . ' · ' . $order['tracking'], ' ')); ?></a></li>
+<?php } ?>
+</ul>
+</details>
+<?php }
+} ?>
 </div>
 </div>
 </div>
@@ -651,6 +716,35 @@ max-width:360px;
 </div>
 
 <script>
+(async function(){
+    const links = <?php echo json_encode($linksToRefresh, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
+    const states = <?php echo json_encode((object)$subscriptionStates, JSON_HEX_TAG); ?>;
+    // Keep remote usage checks off the initial dashboard request.
+    for(let offset = 0; offset < links.length; offset += 4){
+        try{
+            const response = await fetch('sub-usage-api.php', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({links: links.slice(offset, offset + 4), max_fresh: 4})
+            });
+            if(!response.ok) break;
+            const data = await response.json();
+            for(const [key, usage] of Object.entries(data.items || {})){
+                if(Object.hasOwn(states, key) && !usage.pending && usage.ok){
+                    states[key] = usage.display_expired === true;
+                }
+            }
+            const values = Object.values(states);
+            const inactive = values.filter(Boolean).length;
+            document.getElementById('dashActiveCount').textContent = values.length - inactive;
+            document.getElementById('dashInactiveCount').textContent = inactive;
+        }catch(error){
+            break;
+        }
+    }
+})();
+
 (function(){
     var moreBtn = document.getElementById('dashMoreBtn');
     var moreMenu = document.getElementById('dashMoreMenu');
