@@ -238,23 +238,6 @@ display:grid;
 grid-template-columns:repeat(2,minmax(0,1fr));
 gap:8px;
 }
-@property --dash-progress-angle{
-syntax:"<angle>";
-inherits:false;
-initial-value:0deg;
-}
-@keyframes dashPaymentProgress{
-to{--dash-progress-angle:360deg}
-}
-.dashChip.is-pending{
-border-color:transparent;
-background:linear-gradient(#1b2636,#1b2636) padding-box,
-conic-gradient(from var(--dash-progress-angle,0deg),#304553 55%,#38bdf8 82%,#86efac) border-box;
-animation:dashPaymentProgress 2.4s linear infinite;
-}
-@media (prefers-reduced-motion:reduce){
-.dashChip.is-pending{animation:none}
-}
 .dashChip:focus-visible,.dashPendingList a:focus-visible{
 outline:2px solid #93c5fd;
 outline-offset:2px;
