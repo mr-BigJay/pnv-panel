@@ -5,10 +5,35 @@ if(pendingCheckout){
     const details = document.getElementById('pendingPaymentDetails');
     const statusText = pendingCheckout.querySelector('[role="status"]');
     const statusTitle = pendingCheckout.querySelector('.instantPayHead');
+    const originalPayment = planSummary.parentElement;
+    const saved = JSON.parse(pendingCheckout.dataset.checkout || 'null');
+    if(saved && details){
+        const plan = plansData.find(entry => entry.value === saved.plan_value);
+        const account = saved.subname || (saved.sub && typeof resolveSubDisplayName === 'function'
+            ? resolveSubDisplayName(saved.sub) : '');
+        planSummary.classList.add('is-visible');
+        if(plan){
+            const extra = account ? '<div class="planSummaryExtra">اکانت: <b>' +
+                escapeHtml(account) + '</b></div>' : '';
+            planSummary.innerHTML = renderPlanSummaryHtml(plan, plan.category, extra);
+        }else{
+            planSummary.textContent = saved.plan;
+        }
+        const card = cardsData.find(entry => entry.card === saved.card) || {};
+        selectCardMeta(Object.assign({}, card, {card: saved.card, name: saved.card_name}));
+        cardTabs.classList.add('is-hidden');
+        renderPay(saved);
+        originalPayment.hidden = false;
+        pendingCheckout.hidden = true;
+    }
     let timerId;
     let deadline = details ? Date.now() + Number(details.dataset.remaining) * 1000 : 0;
     function hidePaymentDetails(){
         if(details) details.hidden = true;
+        if(saved){
+            originalPayment.hidden = true;
+            pendingCheckout.hidden = false;
+        }
         clearInterval(timerId);
     }
     if(details){
@@ -16,6 +41,7 @@ if(pendingCheckout){
         timerId = setInterval(function(){
             const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
             timer.textContent = formatRemain(seconds);
+            if(saved) instantTimer.textContent = formatRemain(seconds);
             if(!seconds){
                 hidePaymentDetails();
                 statusTitle.textContent = 'مهلت پرداخت به پایان رسید';

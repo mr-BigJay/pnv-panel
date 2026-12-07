@@ -1472,7 +1472,7 @@ document.getElementById('copyLinkBtn').addEventListener('click', function(){ cop
 
 </script>
 <?php if($resumeCheckout !== null){ ?>
-<script src="assets/js/checkout-pending.js"></script>
+<script src="assets/js/checkout-pending.js?v=2"></script>
 <?php } ?>
 </body>
 </html>
