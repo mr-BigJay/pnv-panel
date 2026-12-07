@@ -13,6 +13,8 @@ try{
     $scenarios = [
         ['received-buy', 'alice', 'خرید', 'payment_received', 'درحال بررسی'],
         ['processing-renew', 'alice', 'تمدید', 'processing', 'در حال بررسی'],
+        ['waiting-renew', 'alice', 'تمدید', 'waiting', 'درحال بررسی'],
+        ['expired-renew', 'alice', 'تمدید', 'waiting', 'درحال بررسی'],
         ['amount-only', 'alice', 'خرید', 'waiting', 'درحال بررسی'],
         ['already-approved', 'alice', 'تمدید', 'processing', 'تایید شد'],
         ['rejected', 'alice', 'خرید', 'processing', 'رد شد'],
@@ -31,6 +33,7 @@ try{
             'created_at' => $created,
             'amount' => $amount,
             'status' => $status,
+            'expires_at' => time() + ($id === 'expired-renew' ? -60 : 600),
         ];
         fputcsv($csv, [$user, 'target', 'plan', 'AUTO-' . $code, '', '', $csvStatus, '', $created, $type, '', 0, $amount, $code], ',', '"', '');
     }
@@ -41,7 +44,9 @@ try{
     $orders = pnvPendingCheckouts('alice');
     if(count($orders['خرید']) !== 2
         || !isset($orders['خرید']['received-buy'])
-        || array_keys($orders['تمدید']) !== ['processing-renew']){
+        || array_keys($orders['تمدید']) !== ['waiting-renew', 'processing-renew']
+        || !$orders['تمدید']['waiting-renew']['awaiting_payment']
+        || $orders['تمدید']['processing-renew']['awaiting_payment']){
         throw new RuntimeException('Pending checkout list includes an incorrect payment');
     }
 
@@ -50,8 +55,8 @@ try{
         throw new RuntimeException('Manual checkout should open in read-only payment view');
     }
 
-    $_GET['pending'] = 'processing-renew';
-    if(pnvResumeCheckout('alice', 'تمدید')['instant_id'] !== 'processing-renew'){
+    $_GET['pending'] = 'waiting-renew';
+    if(pnvResumeCheckout('alice', 'تمدید')['instant_id'] !== 'waiting-renew'){
         throw new RuntimeException('Resume did not select the original renewal');
     }
 }

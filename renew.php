@@ -955,13 +955,6 @@ function cancelPayBeacon(id){
     }).catch(function(){});
 }
 
-const userBackLink = document.querySelector('.userBack');
-if(userBackLink){
-    userBackLink.addEventListener('click', function(){
-        // مبلغ کدگذاری‌شده بلافاصله منقضی/لغو شود
-        resetPaySession();
-    });
-}
 function parsePlanForSummary(planText){
     const plan = String(planText || '—').trim();
     if(plan.indexOf(' - ') >= 0){

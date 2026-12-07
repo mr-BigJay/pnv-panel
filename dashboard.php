@@ -604,7 +604,8 @@ max-width:360px;
 <?php foreach(['تمدید' => 'renew.php', 'خرید' => 'buy.php'] as $type => $page){
     $orders = $pendingCheckouts[$type];
     $count = count($orders);
-    $label = $type . ' در انتظار';
+    $waiting = array_filter($orders, static function($order){ return $order['awaiting_payment']; });
+    $label = $type . ($waiting ? ' در انتظار پرداخت' : ' در انتظار');
     if($count === 0){ ?>
 <span class="dashChip"><b>0</b> <?php echo dashH($label); ?></span>
 <?php } elseif($count === 1){
@@ -615,7 +616,7 @@ max-width:360px;
 <summary class="dashChip is-pending"><b><?php echo $count; ?></b> <?php echo dashH($label); ?></summary>
 <ul class="dashPendingList">
 <?php foreach($orders as $order){ ?>
-<li><a href="<?php echo dashH($page . '?pending=' . rawurlencode($order['id'])); ?>"><?php echo dashH(trim($order['plan'] . ' · ' . $order['tracking'], ' ')); ?></a></li>
+<li><a href="<?php echo dashH($page . '?pending=' . rawurlencode($order['id'])); ?>"><?php echo dashH($order['plan'] . ' · ' . $order['tracking'] . ($order['awaiting_payment'] ? ' · در انتظار پرداخت' : ' · در حال بررسی')); ?></a></li>
 <?php } ?>
 </ul>
 </details>
