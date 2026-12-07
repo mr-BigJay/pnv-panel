@@ -158,6 +158,10 @@ pointer-events:none !important;
 .topBar .brand{font-size:20px !important}
 }
 </style>
+<style>
+.topBar .userBackSpacer:has(#checkoutHome){visibility:visible;pointer-events:auto;display:grid;align-items:center}
+#checkoutHome{color:#e2e8f0;text-decoration:none;padding:8px;border:1px solid #475569;border-radius:10px}
+</style>
 </head>
 <body>
 <div class="box">
@@ -165,7 +169,7 @@ pointer-events:none !important;
 <div class="topBar">
 <a class="userBack" href="dashboard.php">بازگشت</a>
 <div class="brand">تمدید اشتراک</div>
-<span class="userBackSpacer" aria-hidden="true"></span>
+<span class="userBackSpacer"><a id="checkoutHome" href="dashboard.php" hidden>خانه</a></span>
 </div>
 
 <h2>تمدید اشتراک</h2>
@@ -801,6 +805,9 @@ if(subInputEl){
 }
 
 function showStep(step){
+    document.getElementById('checkoutHome').hidden = step !== 2;
+    document.querySelector('.userBack').href = step === 2 ? 'renew.php' : 'dashboard.php';
+
     step1.classList.toggle('is-active', step === 1);
     step2.classList.toggle('is-active', step === 2);
     step3.classList.toggle('is-active', step === 3);

@@ -568,6 +568,15 @@ max-width:360px;
 .dashChip b{font-size:11px}
 .dashItem{min-height:36px;padding:7px 10px}
 }
+.payNotice,#paymentNotice{border:1px solid #a87b23;background:#302818;color:#ffdf91;border-radius:12px;padding:10px;font:inherit}
+#paymentNotice{max-width:min(360px,85vw);line-height:1.8}
+#paymentNotice::backdrop{background:#0009}
+#paymentNotice a{color:#a5ddff}
+.dashChip.is-pending{position:relative}
+.dashOrbit{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.dashOrbit rect{fill:none;stroke:#77fbea;stroke-width:2;stroke-dasharray:20 80;animation:orbitDash 1.8s linear infinite}
+@keyframes orbitDash{to{stroke-dashoffset:-100}}
+@media(prefers-reduced-motion:reduce){.dashOrbit rect{animation:none}}
 </style>
 </head>
 <body class="userPanel userPanel--dashboard">
@@ -610,10 +619,10 @@ max-width:360px;
 <span class="dashChip"><b>0</b> <?php echo dashH($label); ?></span>
 <?php } elseif($count === 1){
     $order = reset($orders); ?>
-<a class="dashChip is-pending" href="<?php echo dashH($page . '?pending=' . rawurlencode($order['id'])); ?>"><b>1</b> <?php echo dashH($label); ?></a>
+<a class="dashChip is-pending" href="<?php echo dashH($page . '?pending=' . rawurlencode($order['id'])); ?>"><svg class="dashOrbit" aria-hidden="true"><rect x="1%" y="3%" width="98%" height="94%" rx="12" pathLength="100"/></svg><b>1</b> <?php echo dashH($label); ?></a>
 <?php } else { ?>
 <details class="dashPendingGroup">
-<summary class="dashChip is-pending"><b><?php echo $count; ?></b> <?php echo dashH($label); ?></summary>
+<summary class="dashChip is-pending"><svg class="dashOrbit" aria-hidden="true"><rect x="1%" y="3%" width="98%" height="94%" rx="12" pathLength="100"/></svg><b><?php echo $count; ?></b> <?php echo dashH($label); ?></summary>
 <ul class="dashPendingList">
 <?php foreach($orders as $order){ ?>
 <li><a href="<?php echo dashH($page . '?pending=' . rawurlencode($order['id'])); ?>"><?php echo dashH($order['plan'] . ' · ' . $order['tracking'] . ($order['awaiting_payment'] ? ' · در انتظار پرداخت' : ' · در حال بررسی')); ?></a></li>
@@ -628,6 +637,17 @@ max-width:360px;
 </div>
 </div>
 
+<?php if(array_filter($pendingCheckouts)){ ?>
+<button class="payNotice" type="button" onclick="document.getElementById('paymentNotice').showModal()">پرداخت در انتظار پرداخت یا تأیید دارید ‹</button>
+<dialog id="paymentNotice" dir="rtl">
+<strong>پیگیری پرداخت</strong>
+<p>اگر به داشبورد برگشتی، روی دکمهٔ رنگی خرید یا تمدید زیر نامت بزن تا همان پرداخت را ادامه بدهی.</p>
+<p>اگر واریز کردی و اشتراک هنوز فعال نشده، ممکن است اطلاعات بانک با تأخیر برسد. در حالت آفلاین، پرداخت برای تأیید دستی تا یک ساعت پیگیری می‌شود. دوباره واریز نکن.</p>
+<p>اگر بعد از یک ساعت تأیید نشد، کد پیگیری را برای پشتیبانی بفرست.</p>
+<a href="support.php">پیام به پشتیبانی</a>
+<form method="dialog"><button>بستن</button></form>
+</dialog>
+<?php } ?>
 <div class="dashPrimaryGrid">
 <a class="dashPrimary" href="buy.php">
 <span class="dashPrimaryIcon">+</span>
