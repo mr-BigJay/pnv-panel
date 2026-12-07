@@ -12,7 +12,7 @@ function pnvPendingCheckouts(string $username): array
     foreach(instantPayLoad() as $item){
         $type = instantPayNormalizeType($item['type'] ?? '');
         $status = $item['status'] ?? '';
-        $awaitingPayment = $type === 'تمدید' && $status === 'waiting'
+        $awaitingPayment = $status === 'waiting'
             && intval($item['expires_at'] ?? 0) > $now;
         if(($item['user'] ?? '') !== $username || empty($item['id'])
             || (!$awaitingPayment && !in_array($status, ['payment_received', 'processing'], true))){

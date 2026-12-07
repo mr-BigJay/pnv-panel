@@ -44,6 +44,10 @@ $h = static function($v){
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="user_nav.css?v=1">
 <link rel="stylesheet" href="plan_step_ui.css?v=24">
+<style>
+.topBar .userBackSpacer:has(#checkoutHome){visibility:visible;pointer-events:auto;display:grid;align-items:center}
+#checkoutHome{color:#e2e8f0;text-decoration:none;padding:8px;border:1px solid #475569;border-radius:10px}
+</style>
 </head>
 <body>
 <div class="box">
@@ -51,7 +55,7 @@ $h = static function($v){
 <div class="topBar">
 <a class="userBack" href="dashboard.php">بازگشت</a>
 <div class="brand">خرید اشتراک جدید</div>
-<span class="userBackSpacer" aria-hidden="true"></span>
+<span class="userBackSpacer"><a id="checkoutHome" href="dashboard.php" hidden>خانه</a></span>
 </div>
 
 <h2>خرید اشتراک جدید</h2>
@@ -364,6 +368,9 @@ document.querySelectorAll('.catCard').forEach(function(card){
 });
 
 function showStep(step){
+    document.getElementById('checkoutHome').hidden = step !== 2;
+    document.querySelector('.userBack').href = step === 2 ? 'buy.php' : 'dashboard.php';
+
     step1.classList.toggle('is-active', step === 1);
     step2.classList.toggle('is-active', step === 2);
     step3.classList.toggle('is-active', step === 3);
@@ -516,13 +523,7 @@ function cancelPayBeacon(id){
     }).catch(function(){});
 }
 
-const userBackLink = document.querySelector('.userBack');
-if(userBackLink){
-    userBackLink.addEventListener('click', function(){
-        // مبلغ کدگذاری‌شده بلافاصله منقضی/لغو شود
-        resetPaySession();
-    });
-}
+
 toStep3Btn.addEventListener('click', function(){
     if(!currentPay || currentPay.status !== 'paid'){ return; }
     fillResult(currentPay);

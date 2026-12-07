@@ -42,7 +42,7 @@ try{
     file_put_contents($ordersPath, json_encode($items));
 
     $orders = pnvPendingCheckouts('alice');
-    if(count($orders['خرید']) !== 2
+    if(count($orders['خرید']) !== 3
         || !isset($orders['خرید']['received-buy'])
         || array_keys($orders['تمدید']) !== ['waiting-renew', 'processing-renew']
         || !$orders['تمدید']['waiting-renew']['awaiting_payment']
@@ -50,7 +50,7 @@ try{
         throw new RuntimeException('Pending checkout list includes an incorrect payment');
     }
 
-    $manual = array_values($orders['خرید'])[1];
+    $manual = array_values($orders['خرید'])[2];
     if($manual['instant_id'] !== '' || !str_starts_with($manual['id'], 'manual-')){
         throw new RuntimeException('Manual checkout should open in read-only payment view');
     }
