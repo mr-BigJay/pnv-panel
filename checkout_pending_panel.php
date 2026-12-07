@@ -1,4 +1,4 @@
-<div class="instantPay" id="pendingCheckoutPanel" data-order="<?php echo $h($resumeCheckout['instant_id']); ?>">
+<div class="instantPay" id="pendingCheckoutPanel" data-checkout="<?php echo $h(json_encode($resumeCheckout['checkout_view'] ?? null, JSON_INVALID_UTF8_SUBSTITUTE)); ?>" data-order="<?php echo $h($resumeCheckout['instant_id']); ?>">
 <div class="instantPayTop">
 <div class="instantPayHead"><?php echo $resumeCheckout['awaiting_payment'] ? 'در انتظار پرداخت' : 'پرداخت در انتظار تأیید'; ?></div>
 </div>
