@@ -17,6 +17,7 @@ require_once __DIR__ . '/sub_usage_lib.php';
 @ini_set('max_execution_time', '28');
 
 $username = (string)$_SESSION['user'];
+session_write_close();
 
 $input = $_POST;
 
@@ -102,11 +103,14 @@ $result = subUsageGetForItems($items, $maxFresh, $forceRefresh);
 
 $pending = 0;
 
-foreach(($result['items'] ?? []) as $row){
+foreach($result['items'] as &$row){
+    $row['display_expired'] = subUsageIsDisplayExpired($row);
     if(!empty($row['pending']) || (empty($row['ok']) && empty($row['cached']))){
         $pending++;
     }
 }
+
+unset($row);
 
 $result['pending'] = $pending;
 $result['count'] = count($items);

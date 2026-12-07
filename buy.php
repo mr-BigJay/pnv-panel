@@ -11,7 +11,9 @@ require_once __DIR__ . '/coupon_lib.php';
 require_once __DIR__ . '/telegram_lib.php';
 require_once __DIR__ . '/plan_ui_lib.php';
 require_once __DIR__ . '/bank_lib.php';
-require_once __DIR__ . '/instant_pay_lib.php';
+require_once __DIR__ . '/checkout_pending_lib.php';
+
+$resumeCheckout = pnvResumeCheckout($_SESSION['user'], 'خرید');
 
 $plans = [];
 if(file_exists('db/plans.json')){
@@ -55,9 +57,9 @@ $h = static function($v){
 <h2>خرید اشتراک جدید</h2>
 
 <div class="stepper" id="stepper">
-<div class="stepItem is-active" id="stepTab1"><div class="stepNum">1</div><div class="stepLabel">انتخاب پلن</div></div>
+<div class="stepItem <?php echo $resumeCheckout === null ? 'is-active' : 'is-done'; ?>" id="stepTab1"><div class="stepNum">1</div><div class="stepLabel">انتخاب پلن</div></div>
 <div class="stepLine" id="stepLine1"></div>
-<div class="stepItem" id="stepTab2"><div class="stepNum">2</div><div class="stepLabel">پرداخت</div></div>
+<div class="stepItem<?php echo $resumeCheckout !== null ? ' is-active' : ''; ?>" id="stepTab2"><div class="stepNum">2</div><div class="stepLabel">پرداخت</div></div>
 <div class="stepLine" id="stepLine2"></div>
 <div class="stepItem" id="stepTab3"><div class="stepNum">3</div><div class="stepLabel">دریافت اشتراک</div></div>
 </div>
@@ -65,7 +67,7 @@ $h = static function($v){
 <form id="buyForm" onsubmit="return false;">
 
 <!-- STEP 1 -->
-<div class="formStep is-active" id="step1">
+<div class="formStep<?php echo $resumeCheckout === null ? ' is-active' : ''; ?>" id="step1">
 <div class="fieldLabel">نام کانفیگ</div>
 <input type="text" id="subnameInput" placeholder="مثلاً myconfig1" required minlength="5" maxlength="20" pattern="[A-Za-z0-9._-]+" title="فقط حروف لاتین، عدد و . _ - (۵ تا ۲۰ کاراکتر)">
 
@@ -105,7 +107,9 @@ $h = static function($v){
 </div>
 
 <!-- STEP 2 -->
-<div class="formStep" id="step2">
+<div class="formStep<?php echo $resumeCheckout !== null ? ' is-active' : ''; ?>" id="step2">
+<?php if($resumeCheckout !== null){ require __DIR__ . '/checkout_pending_panel.php'; } ?>
+<div<?php if($resumeCheckout !== null){ echo ' hidden'; } ?>>
 <div class="planSummary" id="planSummary"></div>
 
 <div class="destCardSection">
@@ -160,6 +164,7 @@ $h = static function($v){
 <div class="instantDoneTitle">پرداخت شما تأیید شد ✅</div>
 <div class="instantStatus">اشتراک آماده است. برای مشاهده روی ادامه بزنید.</div>
 <button type="button" class="btnNext" id="toStep3">ادامه ←</button>
+</div>
 </div>
 </div>
 </div>
@@ -550,7 +555,7 @@ function parsePlanForSummary(planText){
 }
 
 function fillResult(item){
-    const name = document.getElementById('subnameInput').value.trim();
+    const name = item.subname || document.getElementById('subnameInput').value.trim();
     const planParts = parsePlanForSummary(item.plan);
     if(planParts.price){
         resultPlanLine1.innerHTML = 'پلن: <span class="planSummaryHighlight">' + escapeHtml(planParts.size) + '</span> — ' + escapeHtml(planParts.price);
@@ -977,6 +982,10 @@ document.getElementById('copyAmountBtn').addEventListener('click', function(){
     });
 });
 document.getElementById('copyLinkBtn').addEventListener('click', function(){ copyText(resultLink.textContent.trim(), 'لینک کپی شد'); });
+
 </script>
+<?php if($resumeCheckout !== null){ ?>
+<script src="assets/js/checkout-pending.js"></script>
+<?php } ?>
 </body>
 </html>

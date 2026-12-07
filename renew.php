@@ -11,7 +11,9 @@ require_once __DIR__ . '/coupon_lib.php';
 require_once __DIR__ . '/subscription_lib.php';
 require_once __DIR__ . '/telegram_lib.php';
 require_once __DIR__ . '/plan_ui_lib.php';
-require_once __DIR__ . '/instant_pay_lib.php';
+require_once __DIR__ . '/checkout_pending_lib.php';
+
+$resumeCheckout = pnvResumeCheckout($_SESSION['user'], 'تمدید');
 require_once __DIR__ . '/bank_lib.php';
 
 if(is_file(__DIR__ . '/renew_reserve_lib.php')){
@@ -67,7 +69,7 @@ function renewLoadUserSubscriptions($username){
     return $entries;
 }
 
-$userSubscriptions = renewLoadUserSubscriptions($_SESSION['user']);
+$userSubscriptions = $resumeCheckout === null ? renewLoadUserSubscriptions($_SESSION['user']) : [];
 $userRenewReserves = function_exists('renewReserveListForUser')
     ? renewReserveListForUser($_SESSION['user'], ['reserved', 'activating'])
     : [];
@@ -169,16 +171,16 @@ pointer-events:none !important;
 <h2>تمدید اشتراک</h2>
 
 <div class="stepper" id="stepper">
-<div class="stepItem is-active" id="stepTab1"><div class="stepNum">1</div><div class="stepLabel">انتخاب پلن</div></div>
+<div class="stepItem <?php echo $resumeCheckout === null ? 'is-active' : 'is-done'; ?>" id="stepTab1"><div class="stepNum">1</div><div class="stepLabel">انتخاب پلن</div></div>
 <div class="stepLine" id="stepLine1"></div>
-<div class="stepItem" id="stepTab2"><div class="stepNum">2</div><div class="stepLabel">پرداخت</div></div>
+<div class="stepItem<?php echo $resumeCheckout !== null ? ' is-active' : ''; ?>" id="stepTab2"><div class="stepNum">2</div><div class="stepLabel">پرداخت</div></div>
 <div class="stepLine" id="stepLine2"></div>
 <div class="stepItem" id="stepTab3"><div class="stepNum">3</div><div class="stepLabel">تمدید اشتراک</div></div>
 </div>
 
 <form id="renewForm" onsubmit="return false;">
 
-<div class="formStep is-active" id="step1">
+<div class="formStep<?php echo $resumeCheckout === null ? ' is-active' : ''; ?>" id="step1">
 <div class="subSection">
 <div class="fieldLabel">لینک اشتراک</div>
 <?php if(count($userSubscriptions) > 0){ ?>
@@ -235,7 +237,9 @@ pointer-events:none !important;
 <button type="button" class="btnNext" id="toStep2" disabled>ادامه ←</button>
 </div>
 
-<div class="formStep" id="step2">
+<div class="formStep<?php echo $resumeCheckout !== null ? ' is-active' : ''; ?>" id="step2">
+<?php if($resumeCheckout !== null){ require __DIR__ . '/checkout_pending_panel.php'; } ?>
+<div<?php if($resumeCheckout !== null){ echo ' hidden'; } ?>>
 <div class="planSummary" id="planSummary"></div>
 
 <div class="destCardSection">
@@ -289,6 +293,7 @@ pointer-events:none !important;
 <div class="instantDoneTitle">پرداخت شما تأیید شد ✅</div>
 <div class="instantStatus">تمدید آماده است. برای مشاهده روی ادامه بزنید.</div>
 <button type="button" class="btnNext" id="toStep3">ادامه ←</button>
+</div>
 </div>
 </div>
 </div>
@@ -1464,6 +1469,10 @@ document.getElementById('copyLinkBtn').addEventListener('click', function(){ cop
         syncCategoryLocks();
     }
 })();
+
 </script>
+<?php if($resumeCheckout !== null){ ?>
+<script src="assets/js/checkout-pending.js"></script>
+<?php } ?>
 </body>
 </html>
