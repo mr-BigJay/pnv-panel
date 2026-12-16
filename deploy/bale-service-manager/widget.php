@@ -142,12 +142,12 @@ function apiCard(title,ok,good,bad,detail=''){
  const checked=api.checked_at?('آخرین بررسی: '+fmt(api.checked_at)):'';
  const extra=[detail,checked].filter(Boolean).join(' | ');
  if(ok===undefined)return cell(title,healthChecking?'در حال بررسی':'تست نشده','unknown',extra);
- if(api.stale||Date.now()/1000-api.checked_at>=300)return cell(title,healthChecking?'در حال بررسی مجدد':'نتیجه قدیمی؛ نیازمند بررسی','unknown',extra+' | آخرین نتیجه: '+(ok?good:bad));
+ if(api.stale)return cell(title,healthChecking?'در حال بررسی مجدد':'نتیجه قدیمی؛ نیازمند بررسی','unknown',extra+' | آخرین نتیجه: '+(ok?good:bad));
  return cell(title,ok?good:bad,ok?'good':'bad',extra);
 }
 function ingestCard(){
  const key=state.ingest_key_configured;
- const t=state.test||{}, hasTest=typeof t.ingest==='string', fresh=hasTest&&!!t.at&&Date.now()/1000-t.at<300;
+ const t=state.test||{}, hasTest=typeof t.ingest==='string', fresh=hasTest&&!!t.at&&(state.server_time||Date.now()/1000)-t.at<300&&(state.server_time||Date.now()/1000)>=t.at;
  if(key===false)return cell('Ingest','کلید تنظیم نشده','bad');
  if(key===undefined)return cell('Ingest','در انتظار بررسی','unknown');
  if(fresh)return cell('Ingest',t.ingest==='safe_ignored'&&t.ingest_http===200?'تست ارتباط موفق':'تست ارتباط ناموفق',t.ingest==='safe_ignored'&&t.ingest_http===200?'good':'bad','آخرین تست: '+fmt(t.at));
@@ -159,7 +159,7 @@ const t=state.test||{};$('bsTest').textContent=t.id?fmt(t.at)+' | '+(t.forward?'
 $('bsEvents').textContent=[...(state.events||[]).map(x=>fmt(x.at)+' '+x.event),h.last_poll?'POLL '+fmt(h.last_poll):'',h.poll_error?'ERROR '+h.poll_error:''].filter(Boolean).join('\n')||'—';}
 async function backgroundHealth(){
  if(busy||healthChecking||Date.now()<nextHealthCheck)return;
- if(!forceInitialCheck&&state.api_health&&!state.api_health.stale&&Date.now()/1000-state.api_health.checked_at<300)return;
+ if(!forceInitialCheck&&state.api_health&&!state.api_health.stale)return;
  healthChecking=true;nextHealthCheck=Date.now()+60000;const force=forceInitialCheck;forceInitialCheck=false;render();
  try{await call('api_check',{force});if(!busy){const latest=await call('status');if(!busy)state=latest;}}
  catch(e){/* Existing timestamped cache is retained; no success is fabricated. */}
