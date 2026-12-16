@@ -21,12 +21,11 @@ chmod 700 "$B"
 echo "Backup: $B"
 ACTIVE=$(systemctl show postbank-listener.service -p ActiveState --value)
 printf '%s\n' "$ACTIVE" > "$B/active-state"
-PAGES=("$ROOT/admin/bale.php")
-for p in "$ROOT/bigjay_controller/bale.php" "$ROOT/bigjay_controller/admin/bale.php"; do
-  if [[ -f $p ]]; then
-    [[ $(readlink -f "$p") = $(readlink -f "${PAGES[0]}") ]] || PAGES+=("$p")
-  fi
-done
+# Select actual settings pages; do not patch the known controller forwarding shim.
+PAGE_LIST=$(python3 page_targets.py "$ROOT")
+mapfile -t PAGES <<< "$PAGE_LIST"
+[[ ${#PAGES[@]} -ge 1 && ${PAGES[0]} = "$ROOT/admin/bale.php" ]] || { echo 'STOP: no primary page'; exit 1; }
+printf 'Settings pages selected:\n'; printf '%s\n' "${PAGES[@]}"
 # All staging and linting before deployment. No credentials copied to package.
 cp -a "$SRC" "$B/listener.original.py"
 python3 patch.py listener "$SRC" "$B/listener.staged.py"
