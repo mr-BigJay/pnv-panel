@@ -1,0 +1,9 @@
+Local verification of V1 package (not production):
+python3 -m unittest -v test_manager
+11 tests passed, including mocked interactive login, authorization state, private session replacement, safe fixed test text, stale poll detection, and the busy snapshot check.
+PHP lint: api.php and widget.php passed.
+Shell syntax: install.sh and rollback.sh passed.
+Python compile: manager.py, health.py, patch.py and test_manager.py passed.
+Listener patch and page patch were previously checked against the supplied production source.
+GitHub source blob hashes checked against the local V1 package for all 10 code/service/test files.
+No actual Bale authentication, systemd/sudo install, payment, or phone integration was performed in this test environment.
