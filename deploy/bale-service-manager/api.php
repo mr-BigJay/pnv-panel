@@ -81,6 +81,7 @@ if(!$out) bsmReply(['ok'=>false,'error'=>'manager_timeout']);
 $v=json_decode($out,true);
 if(is_array($v)&&!empty($v['ok'])&&is_array($v['data']??null)){
     $current=baleLoadConfig();
+    $v['data']['server_time']=time();
     $v['data']['api_health']=bsmHealthRead($current);
     $v['data']['ingest_key_configured']=!empty($current['ingest_secret']);
 }
