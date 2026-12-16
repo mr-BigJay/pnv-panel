@@ -161,7 +161,7 @@ async function backgroundHealth(){
  if(busy||healthChecking||Date.now()<nextHealthCheck)return;
  if(!forceInitialCheck&&state.api_health&&!state.api_health.stale&&Date.now()/1000-state.api_health.checked_at<300)return;
  healthChecking=true;nextHealthCheck=Date.now()+60000;const force=forceInitialCheck;forceInitialCheck=false;render();
- try{await call('api_check',{force});if(!busy){state=await call('status');}}
+ try{await call('api_check',{force});if(!busy){const latest=await call('status');if(!busy)state=latest;}}
  catch(e){/* Existing timestamped cache is retained; no success is fabricated. */}
  finally{healthChecking=false;if(!busy)render();}
 }
