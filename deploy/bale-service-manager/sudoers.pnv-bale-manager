@@ -1,0 +1,2 @@
+# Fixed operations on this non-root service only. No shell, no arbitrary unit.
+www-data ALL=(root) NOPASSWD: /usr/bin/systemctl start postbank-listener.service, /usr/bin/systemctl stop postbank-listener.service, /usr/bin/systemctl restart postbank-listener.service, /usr/bin/systemctl reset-failed postbank-listener.service

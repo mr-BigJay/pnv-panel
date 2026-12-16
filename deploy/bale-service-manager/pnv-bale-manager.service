@@ -1,0 +1,19 @@
+[Unit]
+Description=PNV Bale diagnostics and session manager
+After=network.target
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+UMask=0077
+RuntimeDirectory=pnv-bale-manager
+RuntimeDirectoryMode=0700
+StateDirectory=pnv-bale-manager
+StateDirectoryMode=0700
+WorkingDirectory=/opt/pnv-bale-manager
+ExecStart=/usr/bin/python3 /opt/pnv-bale-manager/manager.py
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target
