@@ -85,30 +85,34 @@ function dsPayResult(string $result,?array $o=null): array{
 function dsPayRecord(array &$s,string $id,array $result): void{
     foreach($s['messages'] as &$m){if(($m['id']??'')===$id){$m['execution']=$result;break;}}unset($m);
 }
-function dsPayExecute(string $key,array $payload,int $now): array{
+function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null): array{
     $type=$payload['type']??'';
     $manual=$type==='manual_verified'&&($payload['bank_verified']??false)===true;
     $id=(string)($payload['event_id']??'');$body=trim((string)($payload['body']??''));
-    $p=dsState(function(array &$s)use($key){return dsAuth($s,$key)?dsPayPolicy($s):null;},false);
+    $state=$runtime['state']??'dsState';
+    $p=$state(function(array &$s)use($key){return dsAuth($s,$key)?dsPayPolicy($s):null;},false);
     if(!$p||(!$manual&&$type!=='sms'))return dsPayResult('review');
     if($manual?!$p['manual']:!$p['auto'])return dsPayResult('payment_disabled');
-    require_once '/var/www/html/instant_pay_lib.php';
+    if($runtime===null){
+        require_once '/var/www/html/instant_pay_lib.php';
+        $runtime=['lock'=>'instantPayWithStoreLock','orders'=>'dsOrderSnapshot','grace'=>'instantPayMatchGraceSeconds','rows'=>'xuiLoadPayments','approve'=>'instantPayMarkPaid'];
+    }
     $n=dsPayNotice($body,$p);
     if(!$n)return dsPayResult('bank_format_or_account');
     if($n['at']<$now-86400||$n['at']>$now||(!$manual&&$n['at']<$p['enabled_at']))return dsPayResult('payment_outside_window');
     // Persist a claim before entering the existing financial engine. No uncertain retry.
     // The existing store lock serializes direct calls with the legacy Instant Pay engine.
-    $result=instantPayWithStoreLock(function()use($key,$p,$n,$id,$body,$manual,$now){
-        $orders=dsOrderSnapshot();
+    $result=$runtime['lock'](function()use($key,$p,$n,$id,$body,$manual,$now,$state,$runtime){
+        $orders=$runtime['orders']();
         if(!$orders['available'])return dsPayResult('orders_unavailable');
-        $decision=dsPayDecision($orders['orders'],$p,$n,$now,instantPayMatchGraceSeconds());
+        $decision=dsPayDecision($orders['orders'],$p,$n,$now,$runtime['grace']());
         if($decision['result']!=='ready')return dsPayResult($decision['result'],$decision['order']??null);
         $o=$decision['order'];$idx=(int)($o['csv_index']??-1);
-        $rows=xuiLoadPayments();
+        $rows=$runtime['rows']();
         if($idx<0||!isset($rows[$idx])||!dsPayCsvMatches($o,$rows[$idx]))return dsPayResult('order_binding_failed');
         $matches=0;foreach($rows as $row)if(is_array($row)&&dsPayCsvMatches($o,$row))$matches++;
         if($matches!==1)return dsPayResult('order_binding_failed');
-        $claim=dsState(function(array &$s)use($key,$p,$n,$id,$manual,$o){
+        $claim=$state(function(array &$s)use($key,$p,$n,$id,$manual,$o){
             if(!dsAuth($s,$key)||dsPayPolicy($s)!==$p)return 'payment_disabled';
             if(isset($s['payment_claims'][$n['key']]))return 'previous_attempt';
             foreach($s['payment_claims']??[] as $old)if(($old['order_id']??'')===$o['id'])return 'previous_attempt';
@@ -119,10 +123,10 @@ function dsPayExecute(string $key,array $payload,int $now): array{
         });
         if($claim!=='claimed')return dsPayResult($claim);
         try{
-            instantPayMarkPaid((string)$o['id'],['amount'=>$n['amount'],'text'=>$body,'date'=>$n['date'],'time'=>$n['time']]);
+            $runtime['approve']((string)$o['id'],['amount'=>$n['amount'],'text'=>$body,'date'=>$n['date'],'time'=>$n['time']]);
         }catch(Throwable $e){error_log('direct payment execution: engine outcome uncertain');}
         // Never trust a generic success flag; read back the actual persisted order.
-        $after=dsOrderSnapshot();
+        $after=$runtime['orders']();
         if($after['available'])foreach($after['orders'] as $updated){
             if(!is_array($updated)||($updated['id']??'')!==$o['id'])continue;
             $evidence=dsPayNotice((string)($updated['matched_text']??''),$p);
