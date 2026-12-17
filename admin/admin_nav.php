@@ -15,6 +15,10 @@ if(!function_exists('adminQuickNav')){
             ['key' => 'users', 'label' => 'کاربران', 'href' => pnvAdminUrl('users.php')],
             ['key' => 'telegram', 'label' => 'تلگرام', 'href' => pnvAdminUrl('telegram.php')],
             ['key' => 'bale', 'label' => 'بله', 'href' => pnvAdminUrl('bale.php')],
+            ...(is_file(__DIR__ . '/sms-inbox.php') ? [
+                ['key' => 'direct_sms', 'label' => 'واریزهای بانکی', 'href' => pnvAdminUrl('sms-inbox.php')],
+                ['key' => 'direct_sms_device', 'label' => 'اتصال گوشی و بانک‌ها', 'href' => pnvAdminUrl('sms-inbox.php?tab=device')],
+            ] : []),
             ['key' => 'xui', 'label' => '3x-ui', 'href' => pnvAdminUrl('xui-servers.php')],
             ['key' => 'sms', 'label' => 'پیامک', 'href' => pnvAdminUrl('sms.php')],
             ['key' => 'backup', 'label' => 'بک‌آپ', 'href' => pnvAdminUrl('backup.php')],
@@ -249,6 +253,10 @@ body.adminPageSupport{padding-bottom:0}
             ['key' => 'downloads', 'label' => 'دانلودها', 'href' => pnvAdminUrl('downloads.php')],
             ['key' => 'telegram', 'label' => 'تلگرام', 'href' => pnvAdminUrl('telegram.php')],
             ['key' => 'bale', 'label' => 'بله', 'href' => pnvAdminUrl('bale.php')],
+            ...(is_file(__DIR__ . '/sms-inbox.php') ? [
+                ['key' => 'direct_sms', 'label' => 'واریزهای بانکی', 'href' => pnvAdminUrl('sms-inbox.php')],
+                ['key' => 'direct_sms_device', 'label' => 'اتصال گوشی و بانک‌ها', 'href' => pnvAdminUrl('sms-inbox.php?tab=device')],
+            ] : []),
             ['key' => 'xui', 'label' => '3x-ui', 'href' => pnvAdminUrl('xui-servers.php')],
             ['key' => 'sms', 'label' => 'پیامک', 'href' => pnvAdminUrl('sms.php')],
             ['key' => 'backup', 'label' => 'بک‌آپ', 'href' => pnvAdminUrl('backup.php')],

@@ -27,6 +27,11 @@ jobs:
           for script in *.sh; do bash -n "$script"; done
           python3 patch-nav.py ../../admin/admin_nav.php /tmp/admin-nav-staged.php
           php -l /tmp/admin-nav-staged.php
+          cmp ../../admin/admin_nav.php /tmp/admin-nav-staged.php
+          python3 patch-nav.py --sidebar ../../admin/index.php /tmp/admin-index-staged.php
+          php -l /tmp/admin-index-staged.php
+          cmp ../../admin/index.php /tmp/admin-index-staged.php
+          python3 test_nav.py
   direct-apk:
     runs-on: ubuntu-latest
     steps:
