@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private void home() {
         screen("پیام‌رسان واریز");
-        label(DirectRelay.mode(this)?"نسخه ۰٫۵ Direct — ارسال مستقیم به پنل\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
+        label(DirectRelay.mode(this)?"نسخه ۰٫۶ Direct — ارسال مستقیم به پنل\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
         Switch active = new Switch(this); active.setText("دریافت پیامک بانک‌های ثبت‌شده");
         active.setChecked(prefs.getBoolean("enabled",false)); page.addView(active);
         active.setOnCheckedChangeListener((v,on) -> {
@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
         });
         button("افزودن بانک", () -> bank(-1));
         button("بانک‌های من", this::banks);
-        if(DirectRelay.mode(this))button("اتصال مستقیم به پنل",this::directConnection);else button("مقصد بله", this::connection);
+        if(DirectRelay.mode(this)){button("بازوی واریزها و تأییدها",()->startActivity(new Intent(this,DepositConversationActivity.class)));button("اتصال مستقیم به پنل",this::directConnection);}else button("مقصد بله", this::connection);
         button("صف پیام‌ها", this::queue);
         button("عیب‌یابی کامل (Diagnose)", this::diagnose);
         button("گزارش دریافت و تنظیمات پیامک", this::diagnostics);

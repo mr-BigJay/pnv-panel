@@ -64,7 +64,7 @@ public final class DirectRelay {
             int code=h.getResponseCode();
             if(code!=200)throw new Failure(code,"پاسخ پنل: HTTP "+code);
             try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
-                byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>8192)throw new Failure(0,"پاسخ نامعتبر پنل");out.write(b,0,n);}
+                byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>131072)throw new Failure(0,"پاسخ نامعتبر پنل");out.write(b,0,n);}
                 JSONObject reply=new JSONObject(out.toString("UTF-8"));
                 if(!reply.optBoolean("ok")||!"review_only".equals(reply.optString("mode")))throw new Failure(0,"پاسخ پنل تأیید نشد");
                 settings(c).edit().putLong("direct_last_contact",System.currentTimeMillis()).remove("direct_error").apply();
@@ -85,6 +85,22 @@ public final class DirectRelay {
         JSONObject r=request(c,new JSONObject().put("type","sms").put("event_id",id).put("sender",sender).put("body",body).put("received_at",millis/1000));
         String status=r.optString("status");
         if(!id.equals(r.optString("event_id"))||(!"received".equals(status)&&!"duplicate".equals(status)))throw new Failure(0,"تأیید ثبت پیام دریافت نشد");
+        return status;
+    }
+    public static JSONObject feed(Context c,String view,int page)throws Exception{
+        JSONObject r=request(c,new JSONObject().put("type","feed").put("view",view).put("page",page));
+        if(!"feed".equals(r.optString("status"))||!view.equals(r.optString("view"))||r.optInt("page")!=page||r.optJSONArray("items")==null)throw new Failure(0,"پاسخ صندوق معتبر نیست؛ نسخه پنل را بررسی کنید");
+        return r;
+    }
+    public static String manual(Context c,String body)throws Exception{
+        body=body.trim();
+        if(body.isEmpty()||body.getBytes(StandardCharsets.UTF_8).length>6000)throw new Failure(0,"متن واریز خالی یا بیش از حد طولانی است");
+        if(!DepositFilter.isDeposit(body,"واریز,بستانکار"))throw new Failure(0,"فقط متن اعلان واریز مجاز است");
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(("manual\n"+body).getBytes(StandardCharsets.UTF_8));
+        StringBuilder id=new StringBuilder();for(byte b:digest)id.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        JSONObject r=request(c,new JSONObject().put("type","manual").put("event_id",id.toString()).put("body",body));
+        String status=r.optString("status");
+        if(!id.toString().equals(r.optString("event_id"))||(!"received".equals(status)&&!"duplicate".equals(status)))throw new Failure(0,"ثبت دستی تأیید نشد");
         return status;
     }
     public static String failure(Exception e){

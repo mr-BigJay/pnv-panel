@@ -14,5 +14,6 @@ $p=json_decode($raw,true);
 if(!is_array($p))smsRespond(400,['ok'=>false,'error'=>'invalid_payload']);
 try{
     [$code,$data]=dsState(function(array &$s)use($key,$p){return dsAccept($s,$key,$p,time());});
+    if($code===200&&($data['status']??'')==='feed')$data=dsBuildFeed($data,dsOrderSnapshot(),time());
     smsRespond($code,$data);
 }catch(Throwable $e){error_log('direct-sms-inbox: storage error');smsRespond(503,['ok'=>false,'error'=>'storage_unavailable']);}
