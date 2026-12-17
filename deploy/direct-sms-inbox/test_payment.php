@@ -50,6 +50,30 @@ $old=$o;$old['id']='used';$old['status']='paid';$old['paid_at']=$at+5;$old['matc
 check(dsPayDecision([$o,$old],$p,$n,$now,86400)['result']==='already_confirmed','legacy matching evidence prevents second order approval');
 $old['matched_text']='';
 check(dsPayDecision([$o,$old],$p,$n,$now,86400)['result']==='ambiguous_payment','unattributed earlier same amount blocks approval');
+// Dashboard renewal: no SMS saved, but the original order and persisted provisioning match.
+$panel=$o;$panel['id']='panel-renew';$panel['status']='paid';$panel['paid_at']=$at+1361;$panel['provision_synced_at']=$at+1361;$panel['renew_outcome']='renewed';$panel['link']='https://example.invalid/sub/abc123';
+$panelRow=$row;$panelRow[6]='تایید شد';$panelRow[7]=$panel['link'];
+$bind=fn($item,$r)=>$r[0]===$item['user']&&$r[3]==='AUTO-4310'&&(int)$r[8]===$item['created_at']&&(int)$r[12]===$item['amount'];
+$proof=fn($r,$item)=>['ok'=>true,'link'=>$r[7]];
+$verified=fn($item)=>dsPayVerifyPanelRenewal($item,[$panelRow],$bind,$proof);
+check($verified($panel),'unique confirmed CSV and provision evidence required');
+check(!dsPayVerifyPanelRenewal($panel,[$panelRow,$panelRow],$bind,$proof),'duplicate confirmed rows rejected');
+check(!dsPayVerifyPanelRenewal($panel,[$panelRow],$bind,fn()=>['ok'=>false]),'missing provision proof rejected');
+check(!dsPayVerifyPanelRenewal($panel,[$panelRow],$bind,fn()=>['ok'=>true,'link'=>'other']),'different provision link rejected');
+$d=dsPayDecision([$panel],$p,$n,$now,86400,$verified);
+check($d['result']==='already_confirmed'&&$d['confirmation_basis']==='verified_panel_renewal'&&$d['order']['id']==='panel-renew','verified earlier dashboard renewal reported separately from SMS attribution');
+check(dsPayDecision([$panel],$p,$n,$now,86400)['result']==='ambiguous_payment','dashboard renewal without proof remains ambiguous');
+check(dsPayDecision([$panel,$o],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','competing open order remains ambiguous');
+$panel2=$panel;$panel2['id']='other-paid';
+check(dsPayDecision([$panel,$panel2],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','competing prior renewals remain ambiguous');
+$early=$panel;$early['paid_at']=$at-1;
+check(dsPayDecision([$early],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','renewal before bank notice not attributed');
+$foreign=$panel;$foreign['card']='1111222233334444';
+check(dsPayDecision([$foreign],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','different destination stays ambiguous');
+$notSynced=$panel;unset($notSynced['provision_synced_at']);
+check(dsPayDecision([$notSynced],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','missing dashboard synchronization marker stays ambiguous');
+$invalid=$panel;$invalid['matched_text']='unparseable evidence';
+check(dsPayDecision([$invalid],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','conflicting bank evidence not overridden');
 $event=['type'=>'manual_verified','event_id'=>str_repeat('a',64),'body'=>$body,'bank_verified'=>true];
 check(dsAccept($s,$key,$event,$now)[1]['status']==='received'&&$s['messages'][0]['verified_manual']===true,'explicit manual request stored');
 $unverified=$event;$unverified['bank_verified']=false;$unverified['event_id']=str_repeat('b',64);
@@ -68,6 +92,13 @@ $runtime=[
     return ['ok'=>$mode!=='fail'];
  }
 ];
+$orders=[$panel];$runtime['verify_panel_renewal']=$verified;
+$r=dsPayExecute($key,$event,$now,$runtime);
+check($r['result']==='already_confirmed'&&$r['confirmation_basis']==='verified_panel_renewal'&&$calls===0&&empty($s['payment_claims']),'verified panel report never calls approval or creates payment claim');
+$m=$s['messages'][0];$m['execution']=$r;
+$report=dsMessageReport($m,[$panel],[$m],true);
+check($report['result']==='already_confirmed'&&$report['execution']['confirmation_basis']==='verified_panel_renewal','conversation retains prior verified renewal reason');
+$orders=[$o];
 $r=dsPayExecute($key,$event,$now,$runtime);
 check($r['result']==='confirmed'&&$calls===1,'manual renewal calls existing engine and checks persisted paid state');
 $r=dsPayExecute($key,$event,$now,$runtime);
