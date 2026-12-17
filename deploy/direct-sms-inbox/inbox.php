@@ -46,7 +46,7 @@ function dsSender(string $s): string{
     return $s;
 }
 function dsAllowedBankSender(array $s,string $sender): bool{
-    if($sender==='postbank')return true;
+    if($sender===($s['legacy_bank_identity']['sender']??'postbank'))return true;
     if($sender==='')return false;
     foreach($s['bank_profiles']??[] as $p)if(is_array($p)&&($p['sender']??null)===$sender)return true;
     return false;
@@ -88,6 +88,17 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
         $s['last_contact']=$now;
         if($type==='test')$s['last_test']=$now;
         return dsReply(200,['ok'=>true,'status'=>$type==='test'?'test_ok':'online','server_time'=>$now,'mode'=>'review_only']);
+    }
+    if(in_array($type,['bank_register','bank_list'],true)){
+        if(!function_exists('dsPayRegisterBank'))return dsReply(503,['ok'=>false,'error'=>'bank_sync_unavailable']);
+        $s['last_contact']=$now;
+        if($type==='bank_list')return dsReply(200,['ok'=>true,'status'=>'banks_list','mode'=>'review_only','banks'=>dsPayRegisteredBanks($s)]);
+        foreach(['name','sender','account','card'] as $field)if(!is_string($p[$field]??null))return dsReply(400,['ok'=>false,'error'=>'invalid_bank_profile']);
+        if(isset($p['bank_id'])&&!is_string($p['bank_id']))return dsReply(400,['ok'=>false,'error'=>'invalid_bank_profile']);
+        try{
+            $bank=dsPayRegisterBank($s,$p['name'],$p['sender'],$p['account'],$p['card'],$now,$p['bank_id']??'');
+            return dsReply(200,['ok'=>true,'status'=>'bank_registered','mode'=>'review_only','bank'=>$bank]);
+        }catch(InvalidArgumentException $e){return dsReply(422,['ok'=>false,'error'=>$e->getMessage()]);}
     }
     if($type==='feed'){
         $view=$p['view']??'messages';$page=$p['page']??1;
