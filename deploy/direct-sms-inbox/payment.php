@@ -28,22 +28,26 @@ function dsPayNotice(string $body,array $policy): ?array{
     $amount=(int)str_replace(',','',$a[0][1]!==''?$a[0][1]:$a[0][2]);
     if($amount<1000||$amount>999999999999)return null;
     if(preg_match_all('/^[ \t]*(1[34]\d{2})\/(\d{1,2})\/(\d{1,2})[ \t]*$/mu',$s,$d,PREG_SET_ORDER)!==1)return null;
-    if(preg_match_all('/^[ \t]*(\d{1,2}):(\d{2})(?::\d{2})?[ \t]*$/mu',$s,$t,PREG_SET_ORDER)!==1)return null;
+    if(preg_match_all('/^[ \t]*(\d{1,2}):(\d{2})(?::(\d{2}))?[ \t]*$/mu',$s,$t,PREG_SET_ORDER)!==1)return null;
     if(preg_match_all('/^[ \t]*(?:مانده|موجودی)[ \t]*[:：]?[ \t]*('.$num.')[ \t]*(?:ریال)?[ \t]*$/mu',$s,$b,PREG_SET_ORDER)!==1)return null;
     $date=sprintf('%04d/%02d/%02d',(int)$d[0][1],(int)$d[0][2],(int)$d[0][3]);
     $clock=sprintf('%02d:%02d',(int)$t[0][1],(int)$t[0][2]);
     if((int)$t[0][1]>23||(int)$t[0][2]>59||!function_exists('pnvParseJalaliDateTime'))return null;
+    $second=isset($t[0][3])&&$t[0][3]!==''?(int)$t[0][3]:null;
+    if($second!==null&&$second>59)return null;
     $at=pnvParseJalaliDateTime($date.' '.$clock);
     if($at<=0||pnvFormatJalaliDate($at)!==$date||pnvFormatTehranTime($at)!==$clock)return null;
     $balance=(int)str_replace(',','',$b[0][1]);
     // Account/card SMS variants referring to the same deposit share this identity.
     $key=hash('sha256',implode('|',[$account,$date,$clock,$amount,$balance]));
-    return ['key'=>$key,'amount'=>$amount,'at'=>$at,'date'=>$date,'time'=>$clock,'balance'=>$balance];
+    // Keep the existing minute-based identity across SMS variants. Use an interval only when seconds are absent.
+    return ['key'=>$key,'amount'=>$amount,'at'=>$at+($second??0),'latest_at'=>$at+($second??59),'date'=>$date,'time'=>$clock,'balance'=>$balance];
 }
 function dsPayOrderCard(array $o): string{return preg_replace('/[\s-]/u','',dsNormalize((string)($o['card']??'')))??'';}
 function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace): array{
     $eligible=[];$used=[];$ambiguous=false;
     $at=$n['at'];$amount=$n['amount'];
+    $latest=min($now,(int)($n['latest_at']??$at));
     foreach($orders as $o){
         if(!is_array($o)||empty($o['id'])||dsOrderAmount($o)!==$amount)continue;
         $status=(string)($o['status']??'');
@@ -56,8 +60,9 @@ function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace): arr
             if(!$old&&(($received>0&&abs($received-$at)<=86400)||($created>0&&abs($created-$at)<=86400)))$ambiguous=true;
             continue;
         }
-        // Minute precision is conservative: no matching an order created later in the same minute.
-        if(!in_array($status,['waiting','expired'],true)||$created<=0||$created>$at||$expiry<=0||$at>$expiry+$grace||$now>$expiry+$grace)continue;
+        // A minute-only SMS represents [HH:mm:00, HH:mm:59], not an exact second.
+        // Never allow an order in a later minute, a future order, or an expired grace window.
+        if(!in_array($status,['waiting','expired'],true)||$created<=0||$created>$latest||$expiry<=0||$at>$expiry+$grace||$now>$expiry+$grace)continue;
         if(dsPayOrderCard($o)!==$p['card'])continue;
         $eligible[]=$o;
     }
