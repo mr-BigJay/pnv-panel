@@ -1041,6 +1041,15 @@ class="supportMenu">
 
 </a>
 
+<?php if(is_file(__DIR__ . '/sms-inbox.php')){ ?>
+<a href="<?php echo htmlspecialchars(pnvAdminUrl('sms-inbox.php'), ENT_QUOTES, 'UTF-8'); ?>">
+واریزهای بانکی
+</a>
+<a href="<?php echo htmlspecialchars(pnvAdminUrl('sms-inbox.php?tab=device'), ENT_QUOTES, 'UTF-8'); ?>">
+اتصال گوشی و بانک‌ها
+</a>
+<?php } ?>
+
 <a href="<?php echo htmlspecialchars(pnvAdminUrl('xui-servers.php'), ENT_QUOTES, 'UTF-8'); ?>">
 
 سرورهای 3x-ui
