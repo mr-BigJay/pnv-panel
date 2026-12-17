@@ -64,7 +64,7 @@ public final class DepositConversationActivity extends Activity {
         scroll=new ScrollView(this);scroll.setFillViewport(false);list=column();list.setPadding(0,dp(6),0,dp(6));scroll.addView(list);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout navigation=row();previous=button("قبلی",()->{if(page>1&&!busy){page--;load(true);}});next=button("بعدی",()->{if(more&&!busy){page++;load(true);}});pageLabel=text("صفحه ۱",12,MUTED);pageLabel.setGravity(Gravity.CENTER);weight(navigation,previous);weight(navigation,pageLabel);weight(navigation,next);root.addView(navigation);
         root.addView(button("تازه‌سازی",()->load(true)));
-        composer=column();TextView note=text("ارسال دستی متن واریز • ثبت برای بررسی، بدون تأیید خودکار",12,MUTED);composer.addView(note);
+        composer=column();TextView note=text("ارسال دستی متن واریز • پس از بررسی واریز واقعی در حساب بانکی",12,MUTED);composer.addView(note);
         draft=new EditText(this);draft.setHint("متن پیامک واریز را اینجا جای‌گذاری کنید");draft.setHintTextColor(MUTED);draft.setTextColor(INK);draft.setTextSize(15);draft.setMinLines(2);draft.setMaxLines(5);draft.setGravity(Gravity.TOP|Gravity.RIGHT);draft.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);draft.setBackground(shape(PANEL));draft.setPadding(dp(12),dp(8),dp(12),dp(8));draft.setSaveEnabled(false);composer.addView(draft);
         send=button("ارسال به پنل",this::askSend);send.setBackground(shape(BLUE));composer.addView(send);root.addView(composer);
         updateTabs();
@@ -112,7 +112,10 @@ public final class DepositConversationActivity extends Activity {
             LinearLayout reply=bubble(PANEL,true);
             String result=m.optString("result");String title;int color=WARN;
             switch(result){
-                case "confirmed":title="✓ پرداخت تأیید شده — متن ثبت‌شده سفارش مطابق است";color=GREEN;break;
+                case "confirmed":title="✓ واریز تأیید شد — خرید یا تمدید انجام شد";color=GREEN;break;
+                case "already_confirmed":title="✓ قبلاً تأیید شده؛ عملیات تکرار نشد";color=GREEN;break;
+                case "previously_received":title="واریز قبلاً ثبت شده؛ وضعیت اشتراک را بررسی کنید";break;
+                case "payment_disabled":case "bank_format_or_account":case "payment_outside_window":case "unmatched_payment":case "ambiguous_payment":case "order_binding_failed":case "previous_attempt":case "payment_ledger_full":title=DirectRelay.paymentMessage(result);break;
                 case "processing":title="واریز ثبت شده؛ عملیات اشتراک در حال انجام";break;
                 case "provision_failed":title="واریز ثبت شده؛ عملیات اشتراک ناموفق";color=RED;break;
                 case "candidate":title="یک سفارش هم‌مبلغ؛ نیازمند تأیید";break;
@@ -143,8 +146,8 @@ public final class DepositConversationActivity extends Activity {
     }
     private void askSend(){
         String body=draft.getText().toString().trim();if(body.isEmpty()){Toast.makeText(this,"متن واریز را وارد کنید",Toast.LENGTH_SHORT).show();return;}
-        new AlertDialog.Builder(this).setTitle("ارسال دستی").setMessage("متن واریز برای بررسی به صندوق پنل ارسال شود؟ این کار خرید یا تمدید را تأیید نمی‌کند.")
-          .setNegativeButton("انصراف",null).setPositiveButton("ارسال",(d,w)->sendManual(body)).show();
+        new AlertDialog.Builder(this).setTitle("ارسال دستی").setMessage("آیا اصل واریز را در حساب بانکی بررسی کرده‌اید؟ در صورت تطبیق یکتای مبلغ، زمان و حساب مقصد، خرید یا تمدید واقعی انجام می‌شود.")
+          .setNegativeButton("انصراف",null).setPositiveButton("واریز را بررسی کردم؛ ارسال",(d,w)->sendManual(body)).show();
     }
     private void sendManual(String body){
         if(busy)return;busy=true;updateTabs();
@@ -153,7 +156,7 @@ public final class DepositConversationActivity extends Activity {
             final String result=ack,failure=error;
             runOnUiThread(()->{
                 busy=false;if(isFinishing()||isDestroyed())return;updateTabs();
-                if(result!=null){if(draft.getText().toString().trim().equals(body))draft.setText("");page=1;Toast.makeText(this,result.equals("duplicate")?"قبلاً در صندوق ثبت شده":"پیام دستی ثبت شد؛ در انتظار بررسی",Toast.LENGTH_LONG).show();load(true);}
+                if(result!=null){if(draft.getText().toString().trim().equals(body))draft.setText("");page=1;Toast.makeText(this,DirectRelay.paymentMessage(result),Toast.LENGTH_LONG).show();load(true);}
                 else{status.setText("ثبت دستی تأیید نشد: "+failure+"؛ متن برای تلاش مجدد حفظ شد");status.setTextColor(WARN);}
             });
         },"direct-conversation-send").start();
