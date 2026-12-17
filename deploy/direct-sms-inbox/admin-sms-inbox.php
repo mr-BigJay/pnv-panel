@@ -15,25 +15,14 @@ try{
     if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
         if(!hash_equals($csrf,(string)($_POST['csrf']??''))){http_response_code(403);exit('CSRF');}
         $tab='device';
-        if(isset($_POST['save_payment_policy'])){
-            $manual=isset($_POST['manual_payment']);$auto=isset($_POST['auto_payment']);
-            if(($manual||$auto)&&!isset($_POST['verified_legacy_off']))throw new InvalidArgumentException('legacy_sources');
-            dsState(function(array &$s)use($manual,$auto){dsPaySavePolicy($s,(string)($_POST['bank_account']??''),(string)($_POST['bank_card']??''),$manual,$auto,time());});
-            $notice='تنظیمات پردازش مستقیم ذخیره شد.';
-        }elseif(isset($_POST['delete_bank'])){
-            $id=(string)($_POST['bank_id']??'');
-            dsState(function(array &$s)use($id){
-                if(!preg_match('/^[a-f0-9]{16}$/D',$id)||!isset($s['bank_profiles'][$id]))throw new InvalidArgumentException('unknown_bank');
-                unset($s['bank_profiles'][$id]);
+        if(isset($_POST['save_bank'])){
+            dsState(function(array &$s){
+                dsPayRegisterBank($s,(string)($_POST['bank_name']??''),(string)($_POST['bank_sender']??''),(string)($_POST['extra_account']??''),(string)($_POST['extra_card']??''),time(),(string)($_POST['bank_id']??''));
             });
-            $notice='حساب بانکی حذف شد؛ تاریخچه و ثبت عملیات قبلی حفظ شد.';
-        }elseif(isset($_POST['save_bank'])){
-            $manual=isset($_POST['bank_manual']);$auto=isset($_POST['bank_auto']);
-            if(($manual||$auto)&&!isset($_POST['bank_verified']))throw new InvalidArgumentException('legacy_sources');
-            dsState(function(array &$s)use($manual,$auto){
-                dsPaySaveBank($s,(string)($_POST['bank_id']??''),(string)($_POST['bank_name']??''),(string)($_POST['bank_sender']??''),(string)($_POST['extra_account']??''),(string)($_POST['extra_card']??''),(string)($_POST['bank_format']??''),$manual,$auto,(string)($_POST['bank_sample']??''),time());
-            });
-            $notice='حساب بانکی و تنظیمات مستقل آن ذخیره شد.';
+            $notice='بانک ثبت شد و برای پردازش واریزهای معتبر آماده است.';
+        }elseif(isset($_POST['pause_bank'])){
+            dsState(fn(array &$s)=>dsPayPauseBank($s,(string)($_POST['bank_id']??''),time()));
+            $notice='پردازش مالی این بانک متوقف شد؛ تاریخچه محفوظ است.';
         }elseif(isset($_POST['pair'])){
             $token=dsState(function(array &$s){return dsPair($s,time());});
             $notice='کلید جدید صادر شد. آن را فقط در BankRelay Direct وارد کنید؛ کلید قبلی از اعتبار خارج شده است.';
@@ -44,6 +33,7 @@ try{
     $snapshot=dsState(function(array &$s){return $s;},false);
 }catch(InvalidArgumentException $e){$snapshot=dsState(fn(array &$s)=>$s,false);$error=match($e->getMessage()){
     'sample_not_compatible'=>'قالب نمونه پیامک با حساب و فرمت ساختاریافته سازگار نیست؛ حساب را ابتدا در حالت فقط دریافت ثبت کنید.',
+    'bank_destination_conflict'=>'حساب یا کارت با یک حساب ثبت‌شده دیگر تداخل دارد؛ مقصد قبلی را تغییر ندهید.',
     'duplicate_bank_destination'=>'این شماره حساب یا کارت قبلاً ثبت شده است.',
     'review_only_bank'=>'برای بانک در حالت فقط دریافت، پردازش مالی فعال نمی‌شود.',
     'bank_limit'=>'حداکثر ۲۰ حساب اضافی قابل ثبت است.',
@@ -55,7 +45,7 @@ $policy=dsPayPolicy($snapshot);
 $profiles=dsPayProfiles($snapshot);
 $autoCount=count(array_filter($profiles,fn($p)=>!empty($p['auto'])));
 $manualCount=count(array_filter($profiles,fn($p)=>!empty($p['manual'])));
-$extraBanks=array_filter($profiles,fn($p)=>$p['id']!=='postbank');
+$registeredBanks=dsPayRegisteredBanks($snapshot);
 $allowedSenders=array_unique(array_column($profiles,'sender'));
 $now=time();$messages=array_reverse(array_values(array_filter($snapshot['messages'],fn($m)=>(int)$m['saved_at']>=$now-30*86400)));
 $device=$snapshot['device']!==null;$online=$device&&$snapshot['last_contact']>0&&$now-$snapshot['last_contact']<=25*60;
@@ -104,43 +94,27 @@ function dsCandidates(array $orders,array $m): array {
 <section class="card" style="margin-top:12px"><h2>اتصال امن BankRelay Direct</h2><p class="muted">نشانی ثابت: <code>https://panel.ticketin.ir/sms-direct-ingest.php</code></p><p class="muted">کلید اختصاصی فقط یک‌بار در زمان ایجاد نمایش داده می‌شود. صدور کلید جدید، کلید قبلی را لغو می‌کند. پیام‌های قبل از صدور کلید پذیرفته نمی‌شوند.</p>
 <?php if($token!==null):?><label for="pairKey">کلید اتصال (محرمانه)</label><input id="pairKey" readonly value="<?=dsE($token)?>" autocomplete="off" spellcheck="false"><p class="warn">کلید را در پیام یا تصویر منتشر نکنید.</p><?php endif;?>
 <form method="post" action="?tab=device" class="actions"><input type="hidden" name="csrf" value="<?=dsE($csrf)?>"><button class="primary" type="submit" name="pair" value="1" onclick="return confirm('کلید قبلی لغو شود و کلید جدید صادر شود؟')">ایجاد کلید اتصال</button><?php if($device):?><button type="submit" name="revoke" value="1" class="danger" onclick="return confirm('اتصال فعلی گوشی لغو شود؟')">لغو اتصال</button><?php endif;?></form></section>
-<section class="card"><h2>حساب اصلی — پست‌بانک</h2>
-<p class="note">پیش از فعال‌سازی، ارسال خودکار مسیر قبلی بله و Listener پست‌بانک را متوقف کنید. شماره حساب پیامک و شماره کارت همان حساب که به مشتری نمایش داده می‌شود باید دقیقاً وارد شوند. SMS مدرک قطعی بانکی نیست؛ ارسال دستی فقط پس از بررسی واریز واقعی.</p>
-<form method="post" action="?tab=device">
-<input type="hidden" name="csrf" value="<?=dsE($csrf)?>">
-<label>شماره حساب مقصد در پیامک<input name="bank_account" inputmode="numeric" autocomplete="off" value="<?=dsE($policy['account'])?>"></label>
-<label>شماره کارت ۱۶ رقمی همین حساب در سفارش‌ها<input name="bank_card" inputmode="numeric" autocomplete="off" value="<?=dsE($policy['card'])?>"></label>
-<label style="display:block;margin:10px 0"><input style="width:auto" type="checkbox" name="manual_payment" <?=$policy['manual']?'checked':''?>> فعال‌سازی پردازش پیام دستی تأییدشده توسط مدیر</label>
-<label style="display:block;margin:10px 0"><input style="width:auto" type="checkbox" name="auto_payment" <?=$policy['auto']?'checked':''?>> فعال‌سازی پردازش پیامک‌های جدید خودکار (اعتماد به گوشی متصل)</label>
-<label style="display:block;margin:10px 0"><input style="width:auto" type="checkbox" name="verified_legacy_off"> مسیرهای مالی موازی قبلی را متوقف کرده‌ام و حساب و کارت را بررسی کرده‌ام.</label>
-<button class="primary" type="submit" name="save_payment_policy" value="1">ذخیره تنظیمات پردازش</button>
-</form>
-<p class="muted">خاموش کردن هر دو گزینه، پردازش جدید را متوقف می‌کند؛ صندوق و کلید اتصال حفظ می‌شوند. اجرای نامشخص خودکار تکرار نمی‌شود.</p></section>
-<section class="card"><div class="ds-head" style="margin:0 0 10px"><div><h2 style="margin:0">حساب‌های بانکی دیگر</h2><div class="muted">هر حساب فرستنده، مقصد و مجوز مالی مستقل دارد.</div></div><a class="btn primary" href="#add-bank">+ افزودن بانک</a></div>
-<p class="note">بانک جدید ابتدا در حالت «فقط دریافت» ثبت شود. برای فعال‌سازی مالی فقط قالب ساختاریافته‌ای که شماره حساب/کارت مقصد، مبلغ مثبت، تاریخ شمسی، ساعت و مانده مجزا دارد و با نمونه واقعی آزموده شده، پشتیبانی می‌شود. برای سایر قالب‌ها پردازش مالی غیرفعال باقی می‌ماند. نمونه پیامک ذخیره نمی‌شود.</p>
-<?php foreach(array_merge(array_values($extraBanks),[['id'=>'','name'=>'','sender'=>'','account'=>'','card'=>'','format'=>'review','manual'=>false,'auto'=>false]]) as $bank): $new=$bank['id']==='';?>
+<section class="card">
+<div class="ds-head" style="margin:0 0 10px"><div><h2 style="margin:0">حساب‌های بانکی</h2><div class="muted">از گوشی یا همین صفحه ثبت کنید؛ یک بار کافی است.</div></div><a class="btn primary" href="#add-bank">+ افزودن بانک</a></div>
+<p class="muted">ثبت بانک، پردازش واریزهای جدید و معتبر آن را فعال می‌کند. مسیرهای مالی موازی قدیمی باید خاموش باشند. پیامک با قالب نامشخص یا سفارش نامطمئن فقط برای بررسی ثبت می‌شود.</p>
+<?php foreach(array_merge($registeredBanks,[['id'=>'','name'=>'','sender'=>'','account'=>'','card'=>'','manual'=>false,'auto'=>false]]) as $bank): $new=$bank['id']==='';?>
 <details class="card" style="background:#111f32;margin:10px 0" <?=$new?'id="add-bank" open':''?>>
-<summary><strong><?=$new?'افزودن حساب بانکی':dsE($bank['name'])?></strong> <?php if(!$new):?><span class="pill <?=!empty($bank['manual'])||!empty($bank['auto'])?'good':'warn'?>"><?=!empty($bank['auto'])?'خودکار فعال':(!empty($bank['manual'])?'دستی فعال':'فقط دریافت')?></span><?php endif;?></summary>
+<summary><strong><?=$new?'افزودن حساب بانکی':dsE($bank['name'])?></strong> <?php if(!$new):?><span class="pill <?=!empty($bank['auto'])?'good':'warn'?>"><?=!empty($bank['auto'])?'پردازش فعال':'پردازش متوقف / فقط دریافت'?></span> <span class="muted"><?=dsE(strtoupper($bank['sender']))?> · <?=dsE(substr($bank['card'],-4))?></span><?php endif;?></summary>
 <form method="post" action="?tab=device">
 <input type="hidden" name="csrf" value="<?=dsE($csrf)?>">
 <input type="hidden" name="bank_id" value="<?=dsE($bank['id'])?>">
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
-<label>نام بانک / حساب<input required name="bank_name" maxlength="60" style="direction:rtl" value="<?=dsE($bank['name'])?>" placeholder="نام دلخواه بانک"></label>
-<label>فرستنده دقیق پیامک<input required name="bank_sender" maxlength="50" autocomplete="off" value="<?=dsE(strtoupper($bank['sender']))?>" placeholder="نام یا شماره فرستنده"></label>
-<label>شماره حساب مقصد<input required name="extra_account" inputmode="numeric" autocomplete="off" value="<?=dsE($bank['account'])?>"></label>
-<label>شماره کارت ۱۶ رقمی در سفارش‌ها<input required name="extra_card" inputmode="numeric" autocomplete="off" value="<?=dsE($bank['card'])?>"></label>
+<label>نام بانک<input required name="bank_name" maxlength="60" style="direction:rtl" value="<?=dsE($bank['name'])?>"></label>
+<label>نام یا شماره فرستنده<input required name="bank_sender" maxlength="50" autocomplete="off" value="<?=dsE(strtoupper($bank['sender']))?>"></label>
+<label>شماره حساب<input required name="extra_account" inputmode="numeric" autocomplete="off" value="<?=dsE($bank['account'])?>" <?=$new?'':'readonly'?>></label>
+<label>شماره کارت<input required name="extra_card" inputmode="numeric" autocomplete="off" value="<?=dsE($bank['card'])?>" <?=$new?'':'readonly'?>></label>
 </div>
-<label style="display:block;margin:10px 0">قالب پیامک<select name="bank_format" style="display:block;width:100%;padding:12px;background:#0b1524;color:#e2e8f0;border:1px solid #3b506c;border-radius:8px;font:inherit"><option value="review" <?=$bank['format']==='review'?'selected':''?>>فقط دریافت و بررسی — بدون تأیید مالی</option><option value="structured" <?=$bank['format']==='structured'?'selected':''?>>قالب ساختاریافته سازگار — نیازمند نمونه معتبر</option></select></label>
-<label>نمونه واقعی پیامک واریز (هنگام فعال‌سازی یا تغییر تنظیمات مالی)<textarea name="bank_sample" autocomplete="off" maxlength="1000" rows="5" style="width:100%;padding:12px;background:#0b1524;color:#e2e8f0;border:1px solid #3b506c;border-radius:8px;font:inherit;direction:rtl" placeholder="متن کامل واریز"></textarea></label>
-<label style="display:block;margin:10px 0"><input type="checkbox" style="width:auto" name="bank_manual" <?=!empty($bank['manual'])?'checked':''?>> پردازش دستی پس از بررسی واقعی واریز</label>
-<label style="display:block;margin:10px 0"><input type="checkbox" style="width:auto" name="bank_auto" <?=!empty($bank['auto'])?'checked':''?>> پردازش خودکار پیامک‌های جدید این حساب</label>
-<label style="display:block;margin:10px 0"><input type="checkbox" style="width:auto" name="bank_verified"> نمونه، مقصد و مبلغ را با بانک بررسی کرده‌ام و مسیرهای مالی موازی متوقف‌اند.</label>
-<div class="actions"><button type="submit" class="primary" name="save_bank" value="1"><?=$new?'افزودن حساب':'ذخیره تنظیمات حساب'?></button><?php if(!$new):?><button type="submit" class="danger" name="delete_bank" value="1" formnovalidate onclick="return confirm('حساب حذف شود؟ تاریخچه و ثبت عملیات حفظ می‌شود.')">حذف حساب</button><?php endif;?></div>
+<div class="actions"><button type="submit" class="primary" name="save_bank" value="1"><?=$new?'ثبت بانک':'ذخیره و فعال‌سازی'?></button><?php if(!$new):?><button type="submit" name="pause_bank" value="1" formnovalidate>توقف پردازش</button><?php endif;?></div>
 </form>
 </details>
 <?php endforeach;?>
 </section>
 <?php else:?>
-<section class="card"><h2>راهنمای راه‌اندازی</h2><ol><li>در تب اتصال گوشی، کلید جدید صادر کنید.</li><li>نسخه BankRelay Direct را نصب و کلید را در بخش اتصال مستقیم وارد کنید.</li><li>برای هر حساب، نام بانک و فرستنده دقیق پیامک را هم در پنل و هم در گوشی ثبت کنید؛ دریافت SMS را روشن کنید.</li><li>تست اتصال را از گوشی اجرا و آخرین زمان تست در پنل را بررسی کنید.</li><li>با اولین پیامک واقعی، متن و مبلغ و سفارش احتمالی را بررسی کنید.</li></ol><p class="note">اگر تست موفق است ولی SMS نمی‌رسد، مجوز دریافت، Autostart، محدودیت باتری، شبکه و فیلتر فرستنده را در گوشی بررسی کنید. تست شبکه اثبات تحویل SMS نیست.</p></section>
+<section class="card"><h2>راهنمای راه‌اندازی</h2><ol><li>در تب اتصال گوشی، کلید جدید صادر کنید.</li><li>نسخه BankRelay Direct را نصب و کلید را در بخش اتصال مستقیم وارد کنید.</li><li>چهار مشخصه بانک را در گوشی وارد و ثبت کنید تا خودکار در پنل ذخیره شود؛ اگر از پنل ثبت کردید، در گوشی «دریافت بانک‌ها از پنل» را بزنید. دریافت SMS را روشن کنید.</li><li>تست اتصال را از گوشی اجرا و آخرین زمان تست در پنل را بررسی کنید.</li><li>با اولین پیامک واقعی، متن و مبلغ و سفارش احتمالی را بررسی کنید.</li></ol><p class="note">اگر تست موفق است ولی SMS نمی‌رسد، مجوز دریافت، Autostart، محدودیت باتری، شبکه و فیلتر فرستنده را در گوشی بررسی کنید. تست شبکه اثبات تحویل SMS نیست.</p></section>
 <?php endif;?>
 </main></body></html>
