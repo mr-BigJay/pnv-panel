@@ -51,7 +51,7 @@ function dsAmount(string $body): ?int {
     $s=dsNormalize($body);
     $s=preg_replace('/^\s*(?:مانده|موجودی)\s*[:：]?.*$/mu','',$s)??'';
     $values=[];
-    if(preg_match_all('/(?:\+\s*|(?:مبلغ\s*(?:واریز)?|واریز)\s*[:：]?\s*)(\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d,])\s*(ریال|تومان)?/u',$s,$m,PREG_SET_ORDER)){
+    if(preg_match_all('/(?:\+\h*|(?:مبلغ\s*(?:واریز)?|واریز)\s*[:：]?\s*)(\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d,/])\h*(ریال|تومان)?/u',$s,$m,PREG_SET_ORDER)){
         foreach($m as $row){
             $n=(int)str_replace(',','',$row[1]);$unit=$row[2]??'';
             if($unit==='تومان')$n*=10;
