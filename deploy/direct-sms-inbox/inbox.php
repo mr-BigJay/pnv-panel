@@ -75,10 +75,17 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
         if($type==='test')$s['last_test']=$now;
         return dsReply(200,['ok'=>true,'status'=>$type==='test'?'test_ok':'online','server_time'=>$now,'mode'=>'review_only']);
     }
-    if($type!=='sms'||!is_string($p['event_id']??null)||preg_match('/^[a-f0-9]{64}$/D',$p['event_id'])!==1||!is_int($p['received_at']??null)||!is_string($p['sender']??null)||!is_string($p['body']??null))return dsReply(400,['ok'=>false,'error'=>'invalid_payload']);
-    $sender=dsSender($p['sender']);$body=trim($p['body']);$at=$p['received_at'];$id=$p['event_id'];
-    if($sender!=='postbank'||$body===''||strlen($body)>6000||preg_match('//u',$body)!==1||!dsDeposit($body))return dsReply(422,['ok'=>false,'error'=>'rejected_non_deposit']);
-    $finger=hash('sha256',$sender."\n".$at."\n".$body);
+    if($type==='feed'){
+        $view=$p['view']??'messages';$page=$p['page']??1;
+        if(!in_array($view,['messages','confirmed'],true)||!is_int($page)||$page<1||$page>100)return dsReply(400,['ok'=>false,'error'=>'invalid_feed']);
+        $s['last_contact']=$now;
+        return dsReply(200,['ok'=>true,'status'=>'feed','mode'=>'review_only','view'=>$view,'page'=>$page,'since'=>(int)$s['device']['issued_at'],'inbox'=>$s['messages']]);
+    }
+    $manual=$type==='manual';
+    if((!$manual&&$type!=='sms')||!is_string($p['event_id']??null)||preg_match('/^[a-f0-9]{64}$/D',$p['event_id'])!==1||(!$manual&&(!is_int($p['received_at']??null)||!is_string($p['sender']??null)))||!is_string($p['body']??null))return dsReply(400,['ok'=>false,'error'=>'invalid_payload']);
+    $sender=$manual?'manual':dsSender($p['sender']);$body=trim($p['body']);$at=$manual?$now:$p['received_at'];$id=$p['event_id'];
+    if((!$manual&&$sender!=='postbank')||$body===''||strlen($body)>6000||preg_match('//u',$body)!==1||!dsDeposit($body))return dsReply(422,['ok'=>false,'error'=>'rejected_non_deposit']);
+    $finger=hash('sha256',$manual?"manual\n".$body:$sender."\n".$at."\n".$body);
     if(isset($s['seen'][$id])){
         if(!hash_equals($s['seen'][$id]['finger'],$finger))return dsReply(409,['ok'=>false,'error'=>'event_conflict']);
         $s['last_contact']=$now;return dsReply(200,['ok'=>true,'status'=>'duplicate','event_id'=>$id,'mode'=>'review_only']);
@@ -94,8 +101,93 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
 
     if(count($s['seen'])>=20000)return dsReply(503,['ok'=>false,'error'=>'inbox_capacity']);
     $s['seen'][$id]=['finger'=>$finger,'saved_at'=>$now];
-    $s['messages'][]=['id'=>$id,'sender'=>'POSTBANK','received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
+    $s['messages'][]=['id'=>$id,'sender'=>$manual?'MANUAL':'POSTBANK','source'=>$manual?'manual':'sms','received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
     $s['messages']=array_slice($s['messages'],-1000);
-    $s['last_contact']=$now;$s['last_sms']=$now;
+    $s['last_contact']=$now;if(!$manual)$s['last_sms']=$now;
     return dsReply(200,['ok'=>true,'status'=>'received','event_id'=>$id,'mode'=>'review_only']);
+}
+
+// Read-only reporting. No calls to approval, expiration, or provisioning functions.
+function dsOrderSnapshot(?string $path=null): array {
+    $override=getenv('PNV_INSTANT_PAYMENTS_PATH');
+    $path=$path??(is_string($override)&&trim($override)!==''?trim($override):'/var/www/html/db/instant_payments.json');
+    if(!is_file($path))return ['available'=>false,'orders'=>[]];
+    $f=@fopen($path,'rb');if(!$f)return ['available'=>false,'orders'=>[]];
+    try{
+        if(!flock($f,LOCK_SH))return ['available'=>false,'orders'=>[]];
+        $raw=stream_get_contents($f,33554433);
+        if($raw===false||strlen($raw)>33554432)return ['available'=>false,'orders'=>[]];
+        $o=json_decode($raw,true);
+        return is_array($o)&&array_is_list($o)?['available'=>true,'orders'=>$o]:['available'=>false,'orders'=>[]];
+    }finally{flock($f,LOCK_UN);fclose($f);}
+}
+function dsOrderAmount(array $o): int{
+    $n=(int)($o['amount']??0);
+    if(strtolower(trim((string)($o['currency']??'rial')))!=='rial'&&$n>0&&$n<1000000)$n*=10;
+    return $n;
+}
+function dsOrderReport(array $o): array{
+    return ['id'=>(string)($o['id']??''),'user'=>(string)($o['user']??''),'type'=>(string)($o['type']??''),'plan'=>(string)($o['plan']??''),'tracking'=>'AUTO-'.str_pad((string)(int)($o['code']??0),4,'0',STR_PAD_LEFT),'amount'=>dsOrderAmount($o),'paid_at'=>(int)($o['paid_at']??0),'status'=>(string)($o['status']??''),'renew_outcome'=>(string)($o['renew_outcome']??'')];
+}
+function dsEvidenceText(string $s): string{
+    return trim(preg_replace('/\s+/u',' ',dsNormalize($s))??'');
+}
+function dsMessageReport(array $m,array $orders,array $inbox,bool $available): array{
+    $m['source']=$m['source']??'sms';
+    $m['result']=$available?'review':'orders_unavailable';
+    $m['order']=null;
+    if(!$available||$m['amount']===null)return $m;
+    // A same-amount order alone cannot prove that a particular SMS paid that order.
+    $e=dsEvidenceText((string)$m['body']);
+    $copies=0;
+    foreach($inbox as $other)if(dsEvidenceText((string)$other['body'])===$e)$copies++;
+    $exact=[];$candidates=0;
+    foreach($orders as $o){
+        if(!is_array($o)||empty($o['id'])||dsOrderAmount($o)!==(int)$m['amount'])continue;
+        $created=(int)($o['created_at']??0);
+        if($created<=0||$created>$m['received_at']||$m['received_at']-$created>86400)continue;
+        if(!in_array($o['status']??'',['waiting','expired','paid','payment_received','processing','payment_received_provision_failed'],true))continue;
+        $candidates++;
+        $raw=(string)($o['matched_text']??'');
+        $paid=(int)($o['paid_at']??0);$received=(int)($o['payment_received_at']??0);
+        if($raw!==''&&strlen($raw)<500&&strlen((string)$m['body'])<500&&$e!==''&&dsEvidenceText($raw)===$e&&($received>0||$paid>0)&&abs(($received?:$paid)-(int)$m['received_at'])<=86400)$exact[]=$o;
+    }
+    $m['candidate_count']=$candidates;
+    if(count($exact)===1&&$copies===1){
+        $o=$exact[0];
+        $m['order']=dsOrderReport($o);
+        $m['result']=match($o['status']){
+            'paid'=>((int)($o['paid_at']??0)>0?'confirmed':'review'),
+            'payment_received_provision_failed'=>'provision_failed',
+            'payment_received','processing'=>'processing',
+            default=>'review'
+        };
+    }elseif($candidates>1||count($exact)>1||$copies>1)$m['result']='ambiguous';
+    elseif($candidates===1)$m['result']='candidate';
+    else $m['result']='unmatched';
+    return $m;
+}
+function dsBuildFeed(array $data,array $snapshot,int $now): array{
+    $inbox=$data['inbox'];unset($data['inbox']);
+    $since=max((int)$data['since'],$now-30*86400);unset($data['since']);
+    $orders=$snapshot['orders'];$available=$snapshot['available'];
+    $data['orders_available']=$available;$data['server_time']=$now;
+    $page=$data['page'];$size=10;
+    if($data['view']==='confirmed'){
+        $items=[];
+        if($available)foreach($orders as $o){
+            if(!is_array($o)||empty($o['id'])||($o['status']??'')!=='paid')continue;
+            $at=(int)($o['paid_at']??0);
+            if($at<$since||$at>$now+60)continue;
+            $items[]=dsOrderReport($o);
+        }
+        usort($items,fn($a,$b)=>$b['paid_at']<=>$a['paid_at']);
+        $data['total']=count($items);$data['items']=array_slice($items,($page-1)*$size,$size);
+    }else{
+        $inbox=array_values(array_filter($inbox,fn($m)=>(int)$m['saved_at']>=$now-30*86400));
+        $items=array_reverse($inbox);
+        $data['total']=count($items);
+        $data['items']=array_map(fn($m)=>dsMessageReport($m,$orders,$inbox,$available),array_slice($items,($page-1)*$size,$size));
+    }
+    $data['has_more']=$page*$size<$data['total'];return $data;
 }
