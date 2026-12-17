@@ -51,11 +51,17 @@ jobs:
           if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]; then
             "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
           fi
+      - name: Test Refah SMS filter
+        run: |
+          cd mobile/bankrelay
+          mkdir -p /tmp/refah-filter-test
+          javac -encoding UTF-8 -d /tmp/refah-filter-test app/src/main/java/ir/jay/bankrelay/{DepositFilter,SmsRules}.java tests/RefahFilterTest.java
+          java -cp /tmp/refah-filter-test ir.jay.bankrelay.RefahFilterTest
       - name: Build Direct and legacy flavors
         working-directory: mobile/bankrelay
         run: gradle --no-daemon :app:assembleDirectDebug :app:assembleBaleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: BankRelay-Direct-0.9-debug
+          name: BankRelay-Direct-0.9.1-debug
           path: mobile/bankrelay/app/build/outputs/apk/direct/debug/*.apk
           if-no-files-found: error
