@@ -52,6 +52,16 @@ function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace,?call
         if(!is_array($o)||empty($o['id'])||dsOrderAmount($o)!==$amount)continue;
         $status=(string)($o['status']??'');
         $created=(int)($o['created_at']??0);$expiry=(int)($o['expires_at']??0);
+        $compatible=$created>0&&$created<=$latest&&$expiry>0&&$at<=$expiry+$grace&&dsPayOrderCard($o)===$p['card'];
+        // A verified terminal CSV/provision record takes precedence over stale JSON, for both purchase and renewal.
+        // This is a local read-only projection; no order, CSV, subscription or payment claim is changed.
+        $panelProof=null;
+        if($compatible&&$verifyPanelRenewal!==null&&in_array($status,['waiting','expired','paid','payment_received','processing','payment_received_provision_failed'],true)){
+            $proof=$verifyPanelRenewal($o);
+            if(is_array($proof)&&($proof['id']??null)===$o['id']&&($proof['status']??'')==='paid'){
+                $panelProof=$proof;$o=$proof;$status='paid';
+            }
+        }
         if(in_array($status,['paid','payment_received','processing','payment_received_provision_failed'],true)){
             $old=dsPayNotice((string)($o['matched_text']??''),$p);
             if($old&&hash_equals($old['key'],$n['key'])){$used[]=$o;continue;}
@@ -61,7 +71,7 @@ function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace,?call
                 // A panel-confirmed renewal is an order-status report, not attribution of this SMS.
                 // Keep all competing or unverifiable candidates ambiguous.
                 $paid=(int)($o['paid_at']??0);
-                if($status==='paid'&&($o['type']??'')==='تمدید'&&trim((string)($o['matched_text']??''))===''&&(int)($o['provision_synced_at']??0)>0&&$created>0&&$created<=$latest&&$expiry>0&&$at<=$expiry+$grace&&$paid>=$at&&$paid<=$now&&dsPayOrderCard($o)===$p['card'])$panelRenewed[]=$o;
+                if($status==='paid'&&trim((string)($o['matched_text']??''))===''&&$compatible&&$paid>=$at&&$paid<=$now&&($panelProof!==null||(($o['type']??'')==='تمدید'&&(int)($o['provision_synced_at']??0)>0)))$panelRenewed[]=['order'=>$o,'verified'=>$panelProof!==null];
                 else $ambiguous=true;
             }
             continue;
@@ -73,7 +83,10 @@ function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace,?call
         $eligible[]=$o;
     }
     if(count($panelRenewed)>0){
-        if(count($panelRenewed)===1&&!$ambiguous&&count($eligible)===0&&count($used)===0&&$verifyPanelRenewal!==null&&$verifyPanelRenewal($panelRenewed[0]))return ['result'=>'already_confirmed','order'=>$panelRenewed[0],'confirmation_basis'=>'verified_panel_renewal'];
+        if(count($panelRenewed)===1&&!$ambiguous&&count($eligible)===0&&count($used)===0&&$verifyPanelRenewal!==null){
+            $candidate=$panelRenewed[0];$o=$candidate['order'];
+            if($candidate['verified']||$verifyPanelRenewal($o)===true)return ['result'=>'already_confirmed','order'=>$o,'confirmation_basis'=>($o['type']??'')==='تمدید'?'verified_panel_renewal':'verified_panel_purchase'];
+        }
         return ['result'=>'ambiguous_payment'];
     }
     if(count($used)===1&&!$ambiguous)return ['result'=>($used[0]['status']==='paid'?'already_confirmed':'previously_received'),'order'=>$used[0]];
@@ -89,6 +102,36 @@ function dsPayVerifyPanelRenewal(array $o,array $rows,callable $bind,callable $v
     $e=$verify($matches[0],$o);
     $link=trim((string)($o['link']??''));
     return !empty($e['ok'])&&$link!==''&&$link===trim((string)($e['link']??''));
+}
+// Exact transaction identity, independent of pending/confirmed status. Renewal targets may be normalized
+// by the core engine; its strict user/tracking/time/type/amount/plan binding remains authoritative.
+function dsPayPanelRowMatches(array $o,array $row): bool{
+    $type=(string)($o['type']??'');
+    if(!in_array($type,['خرید','تمدید'],true)||empty($o['id'])||trim((string)($o['user']??''))===''||trim((string)($o['plan']??''))==='')return false;
+    $code=(int)($o['code']??0);$created=(int)($o['created_at']??0);
+    if($code<=0||$created<=0||dsOrderAmount($o)<=0)return false;
+    return (string)($row[0]??'')===(string)$o['user']
+      &&(string)($row[3]??'')==='AUTO-'.str_pad((string)$code,4,'0',STR_PAD_LEFT)
+      &&(string)($row[9]??'')===$type
+      &&(string)($row[2]??'')===(string)$o['plan']
+      &&(int)($row[8]??0)===$created&&(int)($row[12]??0)===dsOrderAmount($o)&&(int)($row[13]??0)===$code
+      &&($type==='تمدید'||((string)($o['subname']??'')!==''&&(string)($row[1]??'')===(string)$o['subname']));
+}
+function dsPayVerifiedPanelOrder(array $o,array $rows,callable $readStore,callable $transactionKey,int $now): ?array{
+    $matches=[];
+    foreach($rows as $row)if(is_array($row)&&dsPayPanelRowMatches($o,$row))$matches[]=$row;
+    if(count($matches)!==1||trim((string)($matches[0][6]??''))!=='تایید شد')return null;
+    $row=$matches[0];$key=$transactionKey($row);$store=$readStore($key);
+    if(!is_array($store)||($store['state']??'')!=='done'||($store['transaction_id']??'')!==$key||empty($store['result']['ok']))return null;
+    $link=trim((string)($row[7]??''));$resultLink=trim((string)($store['result']['link']??''));
+    if(!filter_var($link,FILTER_VALIDATE_URL)||!preg_match('#^https?://#i',$link)||$link!==$resultLink)return null;
+    $oldLink=trim((string)($o['link']??''));
+    if($oldLink!==''&&$oldLink!==$link)return null;
+    $done=(int)($store['done_at']??0);
+    if($done<(int)$o['created_at']||$done>$now)return null;
+    // Do not change JSON or claim this SMS: expose only the verified completed order.
+    $o['status']='paid';$o['paid_at']=$done;
+    return $o;
 }
 function dsPayCsvMatches(array $o,array $row): bool{
     $target=($o['type']??'')==='تمدید'?($o['sub']??''):($o['subname']??'');
@@ -119,7 +162,7 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     if($manual?!$p['manual']:!$p['auto'])return dsPayResult('payment_disabled');
     if($runtime===null){
         require_once '/var/www/html/instant_pay_lib.php';
-        $runtime=['lock'=>'instantPayWithStoreLock','orders'=>'dsOrderSnapshot','grace'=>'instantPayMatchGraceSeconds','rows'=>'xuiLoadPayments','approve'=>'instantPayMarkPaid','verify_panel_renewal'=>fn(array $o)=>dsPayVerifyPanelRenewal($o,xuiLoadPayments(),'instantPayRenewOrderBindsCsv','instantPayRenewProvisionEvidence')];
+        $runtime=['lock'=>'instantPayWithStoreLock','orders'=>'dsOrderSnapshot','grace'=>'instantPayMatchGraceSeconds','rows'=>'xuiLoadPayments','approve'=>'instantPayMarkPaid','verify_panel_order'=>fn(array $o,array $rows,int $now)=>dsPayVerifiedPanelOrder($o,$rows,'xuiRenewProvisionStoreRead','xuiPaymentRowProvisionKey',$now)];
     }
     $n=dsPayNotice($body,$p);
     if(!$n)return dsPayResult('bank_format_or_account');
@@ -129,14 +172,15 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     $result=$runtime['lock'](function()use($key,$p,$n,$id,$body,$manual,$now,$state,$runtime){
         $orders=$runtime['orders']();
         if(!$orders['available'])return dsPayResult('orders_unavailable');
-        $decision=dsPayDecision($orders['orders'],$p,$n,$now,$runtime['grace'](),$runtime['verify_panel_renewal']??null);
+        $rows=$runtime['rows']();
+        $verify=isset($runtime['verify_panel_order'])?fn(array $o)=>$runtime['verify_panel_order']($o,$rows,$now):($runtime['verify_panel_renewal']??null);
+        $decision=dsPayDecision($orders['orders'],$p,$n,$now,$runtime['grace'](),$verify);
         if($decision['result']!=='ready'){
             $report=dsPayResult($decision['result'],$decision['order']??null);
             if(isset($decision['confirmation_basis']))$report['confirmation_basis']=$decision['confirmation_basis'];
             return $report;
         }
         $o=$decision['order'];$idx=(int)($o['csv_index']??-1);
-        $rows=$runtime['rows']();
         if($idx<0||!isset($rows[$idx])||!dsPayCsvMatches($o,$rows[$idx]))return dsPayResult('order_binding_failed');
         $matches=0;foreach($rows as $row)if(is_array($row)&&dsPayCsvMatches($o,$row))$matches++;
         if($matches!==1)return dsPayResult('order_binding_failed');
