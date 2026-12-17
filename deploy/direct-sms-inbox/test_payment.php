@@ -237,4 +237,60 @@ check(dsPayExecute($bankKey,$manualBank,$now,$bankRuntime)['result']==='already_
 $bankFeedData=['view'=>'messages','page'=>1,'since'=>$at-300,'inbox'=>$bankState['messages']];
 $bankFeed=dsPayBuildVerifiedFeed($bankFeedData,['available'=>true,'orders'=>$bankOrders],$now,dsPayPolicy($bankState),[],fn()=>null,$txn,86400,dsPayProfiles($bankState));
 check($bankFeed['items'][0]['result']==='already_confirmed'&&$bankFeed['items'][0]['order']['id']==='newbank-order','multi-bank feed resolves status with correct destination profile');
+// V0.9: one four-field registration, authenticated acknowledgement and automatic eligibility.
+$syncState=dsInitial();$syncKey=dsPair($syncState,$at-300);
+dsPaySavePolicy($syncState,$account,$card,true,true,$at-200);
+$syncState['payment_claims']=['historical'=>['order_id'=>'old']];
+$legacySnapshot=dsPayPolicy($syncState);
+$registration=['type'=>'bank_register','name'=>'Example bank','sender'=>'BANKTEST','account'=>$bankAccount,'card'=>$bankCard,'bank_id'=>''];
+$before=$syncState;
+check(dsAccept($syncState,str_repeat('0',64),$registration,$at-100)[0]===401&&$syncState===$before,'unpaired phone cannot register banks');
+[$http,$ack]=dsAccept($syncState,$syncKey,$registration,$at-100);
+check($http===200&&$ack['status']==='bank_registered'&&$ack['bank']['auto']&&$ack['bank']['manual'],'four fields register and activate without sample or secondary form');
+$syncId=$ack['bank']['id'];
+check(dsPayPolicy($syncState)===$legacySnapshot&&$syncState['payment_claims']===$before['payment_claims']&&$syncState['messages']===$before['messages'],'registration preserves old bank and payment history');
+[$http,$again]=dsAccept($syncState,$syncKey,$registration,$at-90);
+check($http===200&&$again['bank']['id']===$syncId&&$again['bank']['enabled_at']===$at-100&&count(dsPayRegisteredBanks($syncState))===2,'retry without bank id is idempotent and preserves activation time');
+$registration['bank_id']=$syncId;$registration['name']='Renamed bank';
+[$http,$edited]=dsAccept($syncState,$syncKey,$registration,$at-80);
+check($http===200&&$edited['bank']['name']==='Renamed bank'&&$edited['bank']['enabled_at']===$at-100,'edit bank name without resetting payment window');
+[$http,$list]=dsAccept($syncState,$syncKey,['type'=>'bank_list'],$at-79);
+check($http===200&&$list['status']==='banks_list'&&count($list['banks'])===2,'paired phone downloads dashboard bank list');
+$conflict=$registration;$conflict['card']='1111222233339998';
+check(dsAccept($syncState,$syncKey,$conflict,$at-78)[0]===422&&dsPayProfiles($syncState)[$syncId]['card']===$bankCard,'conflicting destination cannot silently overwrite bank');
+$malformed=$registration;$malformed['account']=['wrong'];
+check(dsAccept($syncState,$syncKey,$malformed,$at-77)[0]===400,'malformed bank input rejected');
+check(dsAccept($syncState,str_repeat('0',64),['type'=>'bank_list'],$at-76)[0]===401,'bank list requires authentication');
+$labelled="شماره حساب مقصد: $bankAccount\nمبلغ واریز: 123,456 تومان\nتاریخ: 1405/09/26\nساعت: 10:37\nموجودی: 1,023,456 تومان";
+$selected=dsPaySelectProfile(dsPayProfiles($syncState),$labelled,$bankSender);
+check(isset($selected['notice'])&&$selected['notice']['amount']===1234560&&$selected['notice']['key']===$sel['notice']['key'],'explicit labelled rial/toman variants normalize to same transaction key');
+check(dsPayNotice(str_replace(' تومان','',$labelled),$selected['policy'])===null,'labelled amount without currency is not guessed');
+check(dsPayNotice($labelled."\n+1,234,560",$selected['policy'])===null,'conflicting amount lines cannot activate payment');
+check(dsPayNotice(str_replace($bankAccount,'777777777777',$labelled),$selected['policy'])===null,'labelled notice must identify registered destination');
+$syncOrders=[$bankOrder];$syncRows=[$bankRow];$syncCalls=0;
+$syncRuntime=[
+ 'state'=>function(callable $fn,bool $write=true)use(&$syncState){return $fn($syncState);},
+ 'lock'=>fn(callable $fn)=>$fn(),
+ 'orders'=>function()use(&$syncOrders){return ['available'=>true,'orders'=>$syncOrders];},
+ 'grace'=>fn()=>86400,
+ 'rows'=>function()use(&$syncRows){return $syncRows;},
+ 'approve'=>function(string $id,array $meta)use(&$syncOrders,&$syncCalls,$now){
+    $syncCalls++;
+    foreach($syncOrders as &$item)if($item['id']===$id){$item['status']='paid';$item['paid_at']=$now;$item['matched_text']=$meta['text'];}unset($item);
+    return ['ok'=>true];
+ }
+];
+$labelEvent=$bankEvent;$labelEvent['body']=$labelled;
+check(dsAccept($syncState,$syncKey,$labelEvent,$at+21)[0]===200,'newly synced sender accepted immediately');
+$badEvent=$labelEvent;$badEvent['body']="واریز\nمبلغ: 1234560";
+check(dsPayExecute($syncKey,$badEvent,$now,$syncRuntime)['result']==='bank_format_or_account'&&$syncCalls===0,'unknown format remains review and never executes');
+check(dsPayExecute($syncKey,$labelEvent,$now,$syncRuntime)['result']==='confirmed'&&$syncCalls===1,'first compatible SMS from synced bank approves exact order');
+check(dsPayExecute($syncKey,$bankEvent,$now,$syncRuntime)['result']==='already_confirmed'&&$syncCalls===1,'alternate format does not repeat the same payment');
+dsPayPauseBank($syncState,$syncId,$now);
+check(dsPayExecute($syncKey,$labelEvent,$now,$syncRuntime)['result']==='payment_disabled'&&$syncCalls===1,'dashboard stop still blocks financial execution');
+$restarted=dsPayRegisterBank($syncState,'Example bank',$bankSender,$bankAccount,$bankCard,$now+60,$syncId);
+check($restarted['auto']&&$restarted['enabled_at']===$now+60,'explicit save reactivates prospectively');
+check(dsPayExecute($syncKey,$labelEvent,$now+60,$syncRuntime)['result']==='payment_outside_window'&&$syncCalls===1,'reactivation does not replay old notices');
+$legacySync=dsPayRegisterBank($syncState,'Post Bank','POSTBANK',$account,$card,$now+60);
+check($legacySync['id']==='postbank'&&$legacySync['enabled_at']===$legacySnapshot['enabled_at']&&count(dsPayRegisteredBanks($syncState))===2,'existing PostBank imports without duplicate profile or activation reset');
 echo "ALL DIRECT PAYMENT TESTS PASSED\n";

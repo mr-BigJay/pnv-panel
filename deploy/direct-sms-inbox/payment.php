@@ -20,11 +20,12 @@ function dsPaySavePolicy(array &$s,string $account,string $card,bool $manual,boo
 // The original PostBank profile stays unchanged, including its canonical dedup key.
 function dsPayProfiles(array $s): array{
     $legacy=dsPayPolicy($s);
-    $profiles=['postbank'=>array_merge($legacy,['id'=>'postbank','name'=>'پست‌بانک','sender'=>'postbank','format'=>'structured'])];
+    $identity=$s['legacy_bank_identity']??[];
+    $profiles=['postbank'=>array_merge($legacy,['id'=>'postbank','name'=>(string)($identity['name']??'پست‌بانک'),'sender'=>(string)($identity['sender']??'postbank'),'format'=>'structured'])];
     foreach($s['bank_profiles']??[] as $id=>$p)if(is_array($p)&&preg_match('/^[a-f0-9]{16}$/D',(string)$id))$profiles[$id]=array_merge($p,['id'=>(string)$id]);
     return $profiles;
 }
-function dsPaySaveBank(array &$s,string $id,string $name,string $sender,string $account,string $card,string $format,bool $manual,bool $auto,string $sample,int $now): string{
+function dsPaySaveBank(array &$s,string $id,string $name,string $sender,string $account,string $card,string $format,bool $manual,bool $auto,string $sample,int $now,bool $simple=false): string{
     $name=trim($name);$sender=dsSender($sender);
     $account=preg_replace('/[\s-]/u','',dsNormalize($account))??'';
     $card=preg_replace('/[\s-]/u','',dsNormalize($card))??'';
@@ -43,9 +44,50 @@ function dsPaySaveBank(array &$s,string $id,string $name,string $sender,string $
     $changed=!is_array($old);
     foreach(['sender','account','card','format','manual','auto'] as $k)if(($old[$k]??null)!==$p[$k])$changed=true;
     if(!$changed)$p['enabled_at']=(int)$old['enabled_at'];
-    if(($manual||$auto)&&$changed&&dsPayNotice(trim($sample),$p)===null)throw new InvalidArgumentException('sample_not_compatible');
+    if(!$simple&&($manual||$auto)&&$changed&&dsPayNotice(trim($sample),$p)===null)throw new InvalidArgumentException('sample_not_compatible');
     $s['bank_profiles'][$id]=$p;
     return $id;
+}
+// A four-field registration is an explicit opt-in for future compatible deposit notices.
+// Same destination retries are idempotent and preserve the original activation time.
+function dsPayRegisterBank(array &$s,string $name,string $sender,string $account,string $card,int $now,string $id=''): array{
+    $name=trim($name);$sender=dsSender($sender);
+    $account=preg_replace('/[\s-]/u','',dsNormalize($account))??'';
+    $card=preg_replace('/[\s-]/u','',dsNormalize($card))??'';
+    if($name===''||strlen($name)>100||!preg_match('/^[\p{L}\p{N}+]{2,40}$/uD',$sender)||!preg_match('/^\d{6,24}$/D',$account)||!preg_match('/^\d{16}$/D',$card))throw new InvalidArgumentException('invalid_bank_profile');
+    $profiles=dsPayProfiles($s);$found='';
+    foreach($profiles as $k=>$p){
+        if($p['account']===$account||$p['card']===$card){
+            if($p['account']!==$account||$p['card']!==$card)throw new InvalidArgumentException('bank_destination_conflict');
+            $found=(string)$k;
+        }
+    }
+    if($id!==''&&isset($profiles[$id])&&$id!==$found)throw new InvalidArgumentException('bank_destination_conflict');
+    if($found===''&&$sender==='postbank'&&$profiles['postbank']['account']===''&&$profiles['postbank']['card']==='')$found='postbank';
+    if($found==='postbank'){
+        $old=$profiles['postbank'];
+        dsPaySavePolicy($s,$account,$card,true,true,$now);
+        $s['legacy_bank_identity']=['name'=>$name,'sender'=>$sender];
+        if($old['sender']!==$sender)$s['payment_policy']['enabled_at']=$now;
+    }else{
+        $found=dsPaySaveBank($s,$found,$name,$sender,$account,$card,'structured',true,true,'',$now,true);
+    }
+    return dsPayProfiles($s)[$found];
+}
+function dsPayPauseBank(array &$s,string $id,int $now): array{
+    $profiles=dsPayProfiles($s);
+    if(!isset($profiles[$id]))throw new InvalidArgumentException('unknown_bank');
+    $p=$profiles[$id];
+    if($id==='postbank')dsPaySavePolicy($s,$p['account'],$p['card'],false,false,$now);
+    else{
+        $s['bank_profiles'][$id]['manual']=false;
+        $s['bank_profiles'][$id]['auto']=false;
+        $s['bank_profiles'][$id]['enabled_at']=$now;
+    }
+    return dsPayProfiles($s)[$id];
+}
+function dsPayRegisteredBanks(array $s): array{
+    return array_values(array_filter(dsPayProfiles($s),fn($p)=>$p['account']!==''&&$p['card']!==''));
 }
 // Sender restricts automatic messages. Manual notices must identify exactly one configured destination.
 // Review-only profiles never execute financial operations; no guessed parser or fallback amount.
@@ -73,18 +115,25 @@ function dsPayNotice(string $body,array $policy): ?array{
     if(strlen($body)>499||!dsDeposit($body))return null;
     $s=preg_replace('/\p{Cf}/u','',dsNormalize($body))??'';
     $s=str_replace(["\r\n","\r"],"\n",$s);
+    // Explicit destination labels are also used by other banks. Never infer a destination from arbitrary digits.
+    $s=preg_replace('/^[ \t]*(?:شماره[ \t]+)?(حساب|کارت)[ \t]+مقصد[ \t]*[:：][ \t]*/mu','واریز به $1: ',$s)??$s;
     if(preg_match_all('/^[ \t]*واریز[ \t]+به[ \t]+(حساب|کارت)[ \t]*[:：]?[ \t]*([0-9][0-9 -]{2,30})[ \t]*$/mu',$s,$dest,PREG_SET_ORDER)!==1)return null;
     $number=preg_replace('/[ -]/','',$dest[0][2]);
     $account=$policy['account'];$card=$policy['card'];
     if($account===''||$card==='')return null;
     if($dest[0][1]==='حساب'?$number!==$account:($number!==$card&&$number!==substr($card,-4)))return null;
     $num='(?:\d{1,3}(?:,\d{3})+|\d{1,12})';
+    // Accept a clearly labelled deposit amount with explicit unit, as well as the original plus format.
+    // Normalize to the same canonical rial evidence; multiple amount lines still fail closed.
+    $s=preg_replace_callback('/^[ \t]*مبلغ[ \t]+واریز[ \t]*[:：][ \t]*('.$num.')[ \t]*(ریال|تومان)[ \t]*$/mu',function($m){
+        $v=(int)str_replace(',','',$m[1]);return '+'.($m[2]==='تومان'?$v*10:$v);
+    },$s)??$s;
     if(preg_match_all('/^[ \t]*(?:\+[ \t]*('.$num.')|('.$num.')[ \t]*\+)[ \t]*(?:ریال)?[ \t]*$/mu',$s,$a,PREG_SET_ORDER)!==1)return null;
     $amount=(int)str_replace(',','',$a[0][1]!==''?$a[0][1]:$a[0][2]);
     if($amount<1000||$amount>999999999999)return null;
-    if(preg_match_all('/^[ \t]*(1[34]\d{2})\/(\d{1,2})\/(\d{1,2})[ \t]*$/mu',$s,$d,PREG_SET_ORDER)!==1)return null;
-    if(preg_match_all('/^[ \t]*(\d{1,2}):(\d{2})(?::(\d{2}))?[ \t]*$/mu',$s,$t,PREG_SET_ORDER)!==1)return null;
-    if(preg_match_all('/^[ \t]*(?:مانده|موجودی)[ \t]*[:：]?[ \t]*('.$num.')[ \t]*(?:ریال)?[ \t]*$/mu',$s,$b,PREG_SET_ORDER)!==1)return null;
+    if(preg_match_all('/^[ \t]*(?:تاریخ[ \t]*[:：][ \t]*)?(1[34]\d{2})\/(\d{1,2})\/(\d{1,2})[ \t]*$/mu',$s,$d,PREG_SET_ORDER)!==1)return null;
+    if(preg_match_all('/^[ \t]*(?:ساعت[ \t]*[:：][ \t]*)?(\d{1,2}):(\d{2})(?::(\d{2}))?[ \t]*$/mu',$s,$t,PREG_SET_ORDER)!==1)return null;
+    if(preg_match_all('/^[ \t]*(?:مانده|موجودی)[ \t]*[:：]?[ \t]*('.$num.')[ \t]*(ریال|تومان)?[ \t]*$/mu',$s,$b,PREG_SET_ORDER)!==1)return null;
     $date=sprintf('%04d/%02d/%02d',(int)$d[0][1],(int)$d[0][2],(int)$d[0][3]);
     $clock=sprintf('%02d:%02d',(int)$t[0][1],(int)$t[0][2]);
     if((int)$t[0][1]>23||(int)$t[0][2]>59||!function_exists('pnvParseJalaliDateTime'))return null;
@@ -93,6 +142,7 @@ function dsPayNotice(string $body,array $policy): ?array{
     $at=pnvParseJalaliDateTime($date.' '.$clock);
     if($at<=0||pnvFormatJalaliDate($at)!==$date||pnvFormatTehranTime($at)!==$clock)return null;
     $balance=(int)str_replace(',','',$b[0][1]);
+    if(($b[0][2]??'')==='تومان')$balance*=10;
     // Account/card SMS variants referring to the same deposit share this identity.
     $key=hash('sha256',implode('|',[$account,$date,$clock,$amount,$balance]));
     // Keep the existing minute-based identity across SMS variants. Use an interval only when seconds are absent.
