@@ -4,6 +4,7 @@ require_once __DIR__.'/auth.php';
 pnvAdminRequireAuth();
 require_once __DIR__.'/admin_nav.php';
 require_once '/opt/pnv-direct-sms/inbox.php';
+require_once '/opt/pnv-direct-sms/payment.php';
 header('Cache-Control: no-store');
 if(empty($_SESSION['direct_sms_csrf']))$_SESSION['direct_sms_csrf']=bin2hex(random_bytes(32));
 $csrf=$_SESSION['direct_sms_csrf'];$token=null;$notice='';$error='';
@@ -14,7 +15,12 @@ try{
     if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
         if(!hash_equals($csrf,(string)($_POST['csrf']??''))){http_response_code(403);exit('CSRF');}
         $tab='device';
-        if(isset($_POST['pair'])){
+        if(isset($_POST['save_payment_policy'])){
+            $manual=isset($_POST['manual_payment']);$auto=isset($_POST['auto_payment']);
+            if(($manual||$auto)&&!isset($_POST['verified_legacy_off']))throw new InvalidArgumentException('legacy_sources');
+            dsState(function(array &$s)use($manual,$auto){dsPaySavePolicy($s,(string)($_POST['bank_account']??''),(string)($_POST['bank_card']??''),$manual,$auto,time());});
+            $notice='تنظیمات پردازش مستقیم ذخیره شد.';
+        }elseif(isset($_POST['pair'])){
             $token=dsState(function(array &$s){return dsPair($s,time());});
             $notice='کلید جدید صادر شد. آن را فقط در BankRelay Direct وارد کنید؛ کلید قبلی از اعتبار خارج شده است.';
         }elseif(isset($_POST['revoke'])){
@@ -22,7 +28,8 @@ try{
         }
     }
     $snapshot=dsState(function(array &$s){return $s;},false);
-}catch(Throwable $e){$snapshot=dsInitial();$error='ذخیره‌ساز صندوق در دسترس نیست؛ وضعیت نصب را بررسی کنید.';}
+}catch(InvalidArgumentException $e){$snapshot=dsState(fn(array &$s)=>$s,false);$error='شماره حساب و کارت معتبر و تأیید توقف مسیرهای قبلی لازم است.';}catch(Throwable $e){$snapshot=dsInitial();$error='ذخیره‌ساز صندوق در دسترس نیست؛ وضعیت نصب را بررسی کنید.';}
+$policy=dsPayPolicy($snapshot);
 $now=time();$messages=array_reverse(array_values(array_filter($snapshot['messages'],fn($m)=>(int)$m['saved_at']>=$now-30*86400)));
 $device=$snapshot['device']!==null;$online=$device&&$snapshot['last_contact']>0&&$now-$snapshot['last_contact']<=25*60;
 $orders=[];$orderRead=false;
@@ -51,9 +58,9 @@ function dsCandidates(array $orders,array $m): array {
 <nav class="ds-tabs" aria-label="بخش‌ها"><?php foreach(['inbox'=>'صندوق واریزها','device'=>'اتصال گوشی','guide'=>'راهنما و عیب‌یابی'] as $k=>$label): ?><a href="?tab=<?=dsE($k)?>" class="<?=$tab===$k?'active':''?>" <?=$tab===$k?'aria-current="page"':''?>><?=dsE($label)?></a><?php endforeach;?></nav>
 <?php if($notice!==''):?><div class="notice"><?=dsE($notice)?></div><?php endif;if($error!==''):?><div class="notice error"><?=dsE($error)?></div><?php endif;?>
 <?php if($tab==='inbox'):?>
-<div class="grid"><div class="card"><div class="muted">پیام‌های ثبت‌شده در صندوق</div><div class="big"><?=count($messages)?></div></div><div class="card"><div class="muted">آخرین پیامک بانکی ثبت‌شده</div><div class="big" style="font-size:16px"><?=dsE(dsDate($snapshot['last_sms']))?></div></div><div class="card"><div class="muted">روش تأیید</div><div class="big warn" style="font-size:16px">بررسی دستی</div></div></div>
+<div class="grid"><div class="card"><div class="muted">پیام‌های ثبت‌شده در صندوق</div><div class="big"><?=count($messages)?></div></div><div class="card"><div class="muted">آخرین پیامک بانکی ثبت‌شده</div><div class="big" style="font-size:16px"><?=dsE(dsDate($snapshot['last_sms']))?></div></div><div class="card"><div class="muted">روش تأیید</div><div class="big <?=$policy['auto']||$policy['manual']?'good':'warn'?>" style="font-size:16px"><?=$policy['auto']?'خودکار':($policy['manual']?'دستی فعال':'بررسی دستی')?></div></div></div>
 <div class="actions"><a class="btn primary" href="?tab=inbox">تازه‌سازی صندوق</a><a class="btn" href="?tab=device">اتصال گوشی</a></div>
-<div class="note">دریافت SMS یا ارسال دستی به معنی تأیید بانکی پرداخت نیست. سفارش پیشنهادی فقط بر اساس مبلغ دقیق و بازه زمانی است؛ قبل از تأیید در بخش خریدها یا تمدیدها، واریز را با حساب بانکی بررسی کنید. هیچ سفارشی از این صندوق خودکار تغییر نمی‌کند.</div>
+<div class="note">پردازش مستقیم فقط با فعال‌سازی تنظیمات مالی، حساب مقصد شناخته‌شده، مبلغ دقیق، زمان معتبر و یک سفارش یکتا انجام می‌شود. در ارسال دستی ابتدا واریز واقعی را در حساب بانکی بررسی کنید.</div>
 <?php $page=max(1,min(100,(int)($_GET['p']??1)));$totalPages=max(1,(int)ceil(count($messages)/20));$page=min($page,$totalPages); ?>
 <div class="ds-list" style="margin-top:14px">
 <?php if(!$messages):?><div class="card muted">هنوز پیامک جدیدی دریافت نشده است. ابتدا اتصال گوشی را آزمایش کنید.</div><?php endif;?>
@@ -61,6 +68,7 @@ function dsCandidates(array $orders,array $m): array {
 <article class="message"><div class="msghead"><div><span class="muted"><?=($m['source']??'sms')==='manual'?'ارسال دستی':'پست‌بانک (SMS)'?> · <?=dsE(dsDate($m['received_at']))?> (تهران)</span><div class="big"><?=$m['amount']===null?'مبلغ نیازمند بررسی':dsE(number_format((int)$m['amount'])).' ریال'?></div></div><span class="pill warn"><?=$m['amount']===null?'فرمت نامشخص':(!$orderRead?'بررسی سفارش در دسترس نیست':(count($candidates)===1?'یک سفارش هم‌مبلغ':(count($candidates)>1?'چند سفارش هم‌مبلغ':'سفارش هم‌مبلغ یافت نشد')))?></span></div>
 <?php foreach(array_slice($candidates,0,5) as $o):?><div class="candidate"><strong><?=dsE($o['username']??$o['user']??'کاربر')?></strong> · شناسه: <?=dsE($o['id'])?> · <?=dsE($o['type']??'')?> · <?=dsE($o['plan']??'')?> · وضعیت سفارش: <?=dsE($o['status']??'')?> · <a style="color:#93c5fd" href="<?=dsE(pnvAdminUrl(($o['type']??'')==='تمدید'?'index.php?page=renews':'index.php?page=payments'))?>">بررسی در مدیریت سفارش‌ها</a></div><?php endforeach;?>
 <?php if(count($candidates)>5):?><div class="muted">سفارش‌های هم‌مبلغ بیشتری وجود دارند؛ تأیید نیازمند بررسی است.</div><?php endif;?>
+<?php if(isset($m['execution'])):?><div class="candidate">نتیجه پردازش: <strong><?=dsE($m['execution']['result']??'')?></strong><?php if(!empty($m['execution']['order'])):?> · <?=dsE($m['execution']['order']['user']??'')?> · <?=dsE($m['execution']['order']['tracking']??'')?><?php endif;?></div><?php endif;?>
 <details><summary>متن پیامک و زمان دریافت پنل</summary><pre><?=dsE($m['body'])?></pre><div class="muted">ثبت در پنل: <?=dsE(dsDate($m['saved_at']))?></div></details>
 </article><?php endforeach;?>
 </div><div class="pager"><?php if($page>1):?><a class="btn" href="?tab=inbox&amp;p=<?=$page-1?>">قبلی</a><?php endif;?><span class="muted">صفحه <?=$page?> از <?=$totalPages?></span><?php if($page<$totalPages):?><a class="btn" href="?tab=inbox&amp;p=<?=$page+1?>">بعدی</a><?php endif;?></div>
@@ -69,6 +77,18 @@ function dsCandidates(array $orders,array $m): array {
 <section class="card" style="margin-top:12px"><h2>اتصال امن BankRelay Direct</h2><p class="muted">نشانی ثابت: <code>https://panel.ticketin.ir/sms-direct-ingest.php</code></p><p class="muted">کلید اختصاصی فقط یک‌بار در زمان ایجاد نمایش داده می‌شود. صدور کلید جدید، کلید قبلی را لغو می‌کند. پیام‌های قبل از صدور کلید پذیرفته نمی‌شوند.</p>
 <?php if($token!==null):?><label for="pairKey">کلید اتصال (محرمانه)</label><input id="pairKey" readonly value="<?=dsE($token)?>" autocomplete="off" spellcheck="false"><p class="warn">کلید را در پیام یا تصویر منتشر نکنید.</p><?php endif;?>
 <form method="post" action="?tab=device" class="actions"><input type="hidden" name="csrf" value="<?=dsE($csrf)?>"><button class="primary" type="submit" name="pair" value="1" onclick="return confirm('کلید قبلی لغو شود و کلید جدید صادر شود؟')">ایجاد کلید اتصال</button><?php if($device):?><button type="submit" name="revoke" value="1" class="danger" onclick="return confirm('اتصال فعلی گوشی لغو شود؟')">لغو اتصال</button><?php endif;?></form></section>
+<section class="card"><h2>پردازش خرید و تمدید از پیامک</h2>
+<p class="note">پیش از فعال‌سازی، ارسال خودکار مسیر قبلی بله و Listener پست‌بانک را متوقف کنید. شماره حساب پیامک و شماره کارت همان حساب که به مشتری نمایش داده می‌شود باید دقیقاً وارد شوند. SMS مدرک قطعی بانکی نیست؛ ارسال دستی فقط پس از بررسی واریز واقعی.</p>
+<form method="post" action="?tab=device">
+<input type="hidden" name="csrf" value="<?=dsE($csrf)?>">
+<label>شماره حساب مقصد در پیامک<input name="bank_account" inputmode="numeric" autocomplete="off" value="<?=dsE($policy['account'])?>"></label>
+<label>شماره کارت ۱۶ رقمی همین حساب در سفارش‌ها<input name="bank_card" inputmode="numeric" autocomplete="off" value="<?=dsE($policy['card'])?>"></label>
+<label style="display:block;margin:10px 0"><input style="width:auto" type="checkbox" name="manual_payment" <?=$policy['manual']?'checked':''?>> فعال‌سازی پردازش پیام دستی تأییدشده توسط مدیر</label>
+<label style="display:block;margin:10px 0"><input style="width:auto" type="checkbox" name="auto_payment" <?=$policy['auto']?'checked':''?>> فعال‌سازی پردازش پیامک‌های جدید خودکار (اعتماد به گوشی متصل)</label>
+<label style="display:block;margin:10px 0"><input style="width:auto" type="checkbox" name="verified_legacy_off"> مسیرهای مالی موازی قبلی را متوقف کرده‌ام و حساب و کارت را بررسی کرده‌ام.</label>
+<button class="primary" type="submit" name="save_payment_policy" value="1">ذخیره تنظیمات پردازش</button>
+</form>
+<p class="muted">خاموش کردن هر دو گزینه، پردازش جدید را متوقف می‌کند؛ صندوق و کلید اتصال حفظ می‌شوند. اجرای نامشخص خودکار تکرار نمی‌شود.</p></section>
 <?php else:?>
 <section class="card"><h2>راهنمای راه‌اندازی</h2><ol><li>در تب اتصال گوشی، کلید جدید صادر کنید.</li><li>نسخه BankRelay Direct را نصب و کلید را در بخش اتصال مستقیم وارد کنید.</li><li>بانک پست‌بانک و فرستنده POSTBANK را ثبت کنید؛ دریافت SMS را روشن کنید.</li><li>تست اتصال را از گوشی اجرا و آخرین زمان تست در پنل را بررسی کنید.</li><li>با اولین پیامک واقعی، متن و مبلغ و سفارش احتمالی را بررسی کنید.</li></ol><p class="note">اگر تست موفق است ولی SMS نمی‌رسد، مجوز دریافت، Autostart، محدودیت باتری، شبکه و فیلتر فرستنده را در گوشی بررسی کنید. تست شبکه اثبات تحویل SMS نیست.</p></section>
 <?php endif;?>
