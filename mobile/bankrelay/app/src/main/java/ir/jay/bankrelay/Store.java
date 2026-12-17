@@ -7,17 +7,33 @@ import java.security.MessageDigest;
 
 public class Store extends SQLiteOpenHelper {
     private final Context context;
-    public Store(Context c) { super(c, "relay.db", null, 4); context=c.getApplicationContext(); }
+    public Store(Context c) { super(c, "relay.db", null, 5); context=c.getApplicationContext(); }
     private void diagnosticSchema(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS diagnostics (_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, sender TEXT NOT NULL, detail TEXT NOT NULL)");
         d.execSQL("CREATE TABLE IF NOT EXISTS inbox_seen (_id INTEGER PRIMARY KEY)");
     }
     public void onCreate(SQLiteDatabase d) {
         diagnosticSchema(d);
-        d.execSQL("CREATE TABLE banks (_id INTEGER PRIMARY KEY, name TEXT NOT NULL, card TEXT NOT NULL, sender TEXT NOT NULL, sub INTEGER NOT NULL, keywords TEXT NOT NULL)");
+        d.execSQL("CREATE TABLE banks (_id INTEGER PRIMARY KEY, name TEXT NOT NULL, card TEXT NOT NULL, sender TEXT NOT NULL, sub INTEGER NOT NULL, keywords TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', panel_id TEXT NOT NULL DEFAULT '')");
         d.execSQL("CREATE TABLE queue (_id INTEGER PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL, bank TEXT NOT NULL, body TEXT NOT NULL, received INTEGER NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, peer INTEGER NOT NULL DEFAULT 0, mid INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', sender TEXT NOT NULL DEFAULT '')");
     }
-    public void onUpgrade(SQLiteDatabase d,int a,int b) { diagnosticSchema(d); if(a<2){d.execSQL("ALTER TABLE queue ADD COLUMN peer INTEGER NOT NULL DEFAULT 0");d.execSQL("ALTER TABLE queue ADD COLUMN mid INTEGER NOT NULL DEFAULT 0");d.execSQL("ALTER TABLE queue ADD COLUMN error TEXT NOT NULL DEFAULT ''");} if(a<4)d.execSQL("ALTER TABLE queue ADD COLUMN sender TEXT NOT NULL DEFAULT ''"); }
+    public void onUpgrade(SQLiteDatabase d,int a,int b) { diagnosticSchema(d); if(a<2){d.execSQL("ALTER TABLE queue ADD COLUMN peer INTEGER NOT NULL DEFAULT 0");d.execSQL("ALTER TABLE queue ADD COLUMN mid INTEGER NOT NULL DEFAULT 0");d.execSQL("ALTER TABLE queue ADD COLUMN error TEXT NOT NULL DEFAULT ''");} if(a<4)d.execSQL("ALTER TABLE queue ADD COLUMN sender TEXT NOT NULL DEFAULT ''"); if(a<5){d.execSQL("ALTER TABLE banks ADD COLUMN account TEXT NOT NULL DEFAULT ''");d.execSQL("ALTER TABLE banks ADD COLUMN panel_id TEXT NOT NULL DEFAULT ''");} }
+    // Import bank metadata only; never import or replay financial messages.
+    public void syncBank(org.json.JSONObject bank,long preferredId)throws Exception{
+        String id=bank.getString("id"), name=bank.getString("name"), sender=bank.getString("sender"), account=bank.getString("account"), card=bank.getString("card");
+        if(id.isEmpty()||name.trim().isEmpty()||sender.isEmpty()||!account.matches("[0-9]{6,24}")||!card.matches("[0-9]{16}"))throw new IllegalArgumentException("Invalid bank response");
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            long local=preferredId;
+            try(android.database.Cursor r=d.rawQuery("SELECT _id FROM banks WHERE panel_id=? OR (account=? AND card=?) OR (panel_id='' AND account='' AND card=? AND sender=?) ORDER BY CASE WHEN panel_id=? THEN 0 ELSE 1 END,_id LIMIT 1",new String[]{id,account,card,card,sender,id})){
+                if(r.moveToFirst()&&local<0)local=r.getLong(0);
+            }
+            ContentValues v=new ContentValues();v.put("name",name);v.put("sender",sender);v.put("account",account);v.put("card",card);v.put("panel_id",id);
+            if(local<0){v.put("keywords","واریز,بستانکار");v.put("sub",-1);d.insertOrThrow("banks",null,v);}
+            else if(d.update("banks",v,"_id=?",new String[]{Long.toString(local)})!=1)throw new IllegalStateException("Bank no longer exists");
+            d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+    }
     public void diagnostic(String sender, String detail){
         ContentValues v=new ContentValues();v.put("at",System.currentTimeMillis());v.put("sender",sender==null?"?":sender);v.put("detail",detail);
         SQLiteDatabase d=getWritableDatabase();d.insertOrThrow("diagnostics",null,v);
