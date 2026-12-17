@@ -18,6 +18,10 @@ public class MainActivity extends Activity {
         super.onCreate(b); prefs = getSharedPreferences("settings", 0); home();
         if(prefs.getBoolean("enabled",false))SendJob.schedule(this);
     }
+    @Override protected void onResume(){
+        super.onResume();
+        if(DirectRelay.mode(this)&&prefs!=null&&prefs.getBoolean("enabled",false))SendJob.schedule(this);
+    }
     private void screen(String title) {
         ScrollView scroll = new ScrollView(this);
         page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL);
@@ -33,7 +37,7 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private void home() {
         screen("پیام‌رسان واریز");
-        label(DirectRelay.mode(this)?"نسخه ۰٫۹٫۱ Direct — ثبت و همگام‌سازی بانک‌ها\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
+        label(DirectRelay.mode(this)?"نسخه ۰٫۹٫۲ Direct — ثبت و همگام‌سازی بانک‌ها\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
         Switch active = new Switch(this); active.setText("دریافت پیامک بانک‌های ثبت‌شده");
         active.setChecked(prefs.getBoolean("enabled",false)); page.addView(active);
         active.setOnCheckedChangeListener((v,on) -> {
@@ -217,7 +221,7 @@ public class MainActivity extends Activity {
             String value=key.getText().toString().trim();key.setText("");
             network(()->{DirectRelay.pair(this,value);DirectRelay.test(this);return "تست موفق: پنل پاسخ ثبت غیرمالی را تأیید کرد. ارسال خودکار را روشن کنید.";},this::directConnection);
         });
-        button("تست اتصال بدون پیام مالی",()->network(()->{DirectRelay.test(this);return "ارتباط مستقیم با پنل تأیید شد.";},this::directConnection));
+        button("تست اتصال بدون پیام مالی",()->network(()->{DirectRelay.test(this);if(prefs.getBoolean("enabled",false))SendJob.schedule(this);return "ارتباط مستقیم با پنل تأیید شد.";},this::directConnection));
         Switch auto=new Switch(this);auto.setText("ارسال خودکار پیامک‌های جدید به پنل");auto.setChecked(prefs.getBoolean("direct_auto",false));page.addView(auto);
         auto.setOnCheckedChangeListener((v,on)->{
             if(on&&(!DirectRelay.paired(this)||!prefs.getBoolean("direct_tested",false))){auto.setChecked(false);toast("ابتدا اتصال را تست کنید");return;}
@@ -231,6 +235,10 @@ public class MainActivity extends Activity {
     }
     private void queue() {
         screen("صف پیام‌ها");button("بازگشت",this::home);button("تازه‌سازی",this::queue);
+        if(DirectRelay.mode(this))button("بررسی صندوق و راه‌اندازی ارسال",()->{
+            if(!prefs.getBoolean("enabled",false)){toast("ابتدا دریافت پیامک را روشن کنید.");return;}
+            SendJob.schedule(this);toast("زمان‌بندی ارسال و بازیابی درخواست شد؛ نتیجه در گزارش عیب‌یابی.");
+        });
         try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,body,received,target,status,error FROM queue ORDER BY _id DESC LIMIT 100",null)){
             if(c.getCount()==0)label("هنوز پیام واریزی در صف نیست.",16);
             while(c.moveToNext()) {
