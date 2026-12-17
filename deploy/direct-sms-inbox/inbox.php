@@ -51,12 +51,30 @@ function dsAllowedBankSender(array $s,string $sender): bool{
     foreach($s['bank_profiles']??[] as $p)if(is_array($p)&&($p['sender']??null)===$sender)return true;
     return false;
 }
+// Refah SMS: exact five-line credit format; the card line is an amount, not a card number.
+function dsRefahText(string $s): string{
+    return trim(str_replace(["\r\n","\r"],"\n",preg_replace('/\p{Cf}/u','',dsNormalize($s))??''));
+}
+function dsRefahHeader(string $s): bool{
+    return preg_match('/\Aبانک[ \t]+رفاه[ \t]*(?:\n|$)/u',dsRefahText($s))===1;
+}
+function dsRefahFields(string $s): ?array{
+    $num='(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,12})';
+    $pattern='/\Aبانک[ \t]+رفاه[ \t]*\n[ \t]*حساب[ \t]*[:：]?[ \t]*([0-9]{6,24})[ \t]*\n[ \t]*کارت[ \t]*[:：]?[ \t]*('.$num.')[ \t]*\+[ \t]*\n[ \t]*مانده[ \t]*[:：]?[ \t]*('.$num.')[ \t]*\n[ \t]*([0-9]{1,2})\/([0-9]{1,2})[ \t]*-[ \t]*([0-9]{1,2}):([0-9]{2})[ \t]*\z/u';
+    if(!preg_match($pattern,dsRefahText($s),$m))return null;
+    $amount=(int)str_replace(',','',$m[2]);$balance=(int)str_replace(',','',$m[3]);
+    $month=(int)$m[4];$day=(int)$m[5];$hour=(int)$m[6];$minute=(int)$m[7];
+    if($amount<1000||$amount>999999999999||$balance>999999999999||$month<1||$month>12||$day<1||$day>($month<=6?31:30)||$hour>23||$minute>59)return null;
+    return ['account'=>$m[1],'amount'=>$amount,'balance'=>$balance,'month'=>$month,'day'=>$day,'hour'=>$hour,'minute'=>$minute];
+}
 function dsDeposit(string $s): bool {
     $s=dsNormalize($s);
     if(preg_match('/رمز|کد\s*(?:ورود|تایید|تأیید)|otp|verification|برداشت|خرید\s*از|پرداخت\s*به/iu',$s))return false;
+    if(dsRefahHeader($s))return dsRefahFields($s)!==null;
     return preg_match('/واریز|بستانکار/u',$s)===1;
 }
 function dsAmount(string $body): ?int {
+    if(dsRefahHeader($body))return dsRefahFields($body)['amount']??null;
     // Deliberately conservative; do not infer a unit or use balance/date/card digits.
     $s=dsNormalize($body);
     $s=preg_replace('/^\s*(?:مانده|موجودی)\s*[:：]?.*$/mu','',$s)??'';

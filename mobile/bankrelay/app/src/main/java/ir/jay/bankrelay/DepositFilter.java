@@ -19,9 +19,23 @@ public final class DepositFilter {
         if (s.matches("(?:\\+98|0098)9[0-9]{9}")) s = "0" + s.substring(s.length()-10);
         return s;
     }
+    private static final String NUM="(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,12})";
+    private static final Pattern REFAH_HEADER=Pattern.compile("\\Aبانک[ \\t]+رفاه[ \\t]*(?:\\n|$)");
+    private static final Pattern REFAH_CREDIT=Pattern.compile("\\Aبانک[ \\t]+رفاه[ \\t]*\\n[ \\t]*حساب[ \\t]*[:：]?[ \\t]*[0-9]{6,24}[ \\t]*\\n[ \\t]*کارت[ \\t]*[:：]?[ \\t]*("+NUM+")[ \\t]*\\+[ \\t]*\\n[ \\t]*مانده[ \\t]*[:：]?[ \\t]*("+NUM+")[ \\t]*\\n[ \\t]*([0-9]{1,2})/([0-9]{1,2})[ \\t]*-[ \\t]*([0-9]{1,2}):([0-9]{2})[ \\t]*\\z");
+    private static boolean refahCredit(String s){
+        java.util.regex.Matcher m=REFAH_CREDIT.matcher(s);
+        if(!m.matches())return false;
+        try{
+            long amount=Long.parseLong(m.group(1).replace(",","")),balance=Long.parseLong(m.group(2).replace(",",""));
+            int month=Integer.parseInt(m.group(3)),day=Integer.parseInt(m.group(4)),hour=Integer.parseInt(m.group(5)),minute=Integer.parseInt(m.group(6));
+            return amount>=1000&&amount<=999999999999L&&balance<=999999999999L&&month>=1&&month<=12&&day>=1&&day<=(month<=6?31:30)&&hour<=23&&minute<=59;
+        }catch(NumberFormatException e){return false;}
+    }
     public static boolean isDeposit(String text, String keywords) {
         String s = normalize(text);
         if (Pattern.compile("رمز|کد ورود|کد تایید|کد تأیید|otp|verification|برداشت|خرید از|پرداخت به").matcher(s).find()) return false;
+        String normalized=s.replaceAll("\\p{Cf}","").replace('٬',',').replace("\r\n","\n").replace('\r','\n').trim();
+        if(REFAH_HEADER.matcher(normalized).find())return refahCredit(normalized);
         for (String k : normalize(keywords).split("[,،\\n]")) {
             if (!k.trim().isEmpty() && s.contains(k.trim())) return true;
         }
