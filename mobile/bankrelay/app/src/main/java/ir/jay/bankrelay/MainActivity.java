@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private void home() {
         screen("پیام‌رسان واریز");
-        label(DirectRelay.mode(this)?"نسخه ۰٫۷ Direct — ارسال مستقیم به پنل\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
+        label(DirectRelay.mode(this)?"نسخه ۰٫۸ Direct — ارسال مستقیم چندبانکی به پنل\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
         Switch active = new Switch(this); active.setText("دریافت پیامک بانک‌های ثبت‌شده");
         active.setChecked(prefs.getBoolean("enabled",false)); page.addView(active);
         active.setOnCheckedChangeListener((v,on) -> {
@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
             if(c.moveToFirst()){name=c.getString(0);card=c.getString(1);sender=c.getString(2);keywords=c.getString(3);selected=c.getInt(4);}
         }
         screen(id<0?"افزودن بانک":"ویرایش بانک");
-        label("برای پست‌بانک POSTBANK را وارد کنید؛ اسم مخاطبی که در دفترچه تلفن ساخته‌اید ملاک نیست. اگر انتخاب سیم مشخص مشکل دارد، هر دو سیم‌کارت را انتخاب کنید.",14);
+        label("فرستنده دقیق پیامک هر بانک را وارد کنید (برای نمونه POSTBANK). همان فرستنده باید در داشبورد هم ثبت شده باشد. اسم مخاطب در دفترچه تلفن ملاک نیست. اگر انتخاب سیم مشخص مشکل دارد، هر دو سیم‌کارت را انتخاب کنید.",14);
         EditText n=field("نام بانک",name), ca=field("شماره کارت یا چهار رقم آخر (اختیاری)",card), se=field("فرستنده دقیق پیامک",sender), kw=field("عبارت‌های واریز، جداشده با ویرگول",keywords);
         label("سیم‌کارت دریافت پیامک",14);
         ArrayList<String> labels=new ArrayList<>(); ArrayList<Integer> ids=new ArrayList<>();

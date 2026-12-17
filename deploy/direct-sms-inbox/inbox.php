@@ -40,7 +40,17 @@ function dsAuth(array $s,string $key): bool {
 function dsNormalize(string $s): string{
     return strtr($s,['۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9','٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9','ي'=>'ی','ى'=>'ی','ك'=>'ک','٬'=>',',"\u{200c}"=>' ']);
 }
-function dsSender(string $s): string{return strtolower(preg_replace('/[\s\p{Cf}\p{Z}()-]/u','',dsNormalize($s))??'');}
+function dsSender(string $s): string{
+    $s=strtolower(preg_replace('/[\s\p{Cf}\p{Z}()-]/u','',dsNormalize($s))??'');
+    if(preg_match('/^(?:\+98|0098)9[0-9]{9}$/D',$s))$s='0'.substr($s,-10);
+    return $s;
+}
+function dsAllowedBankSender(array $s,string $sender): bool{
+    if($sender==='postbank')return true;
+    if($sender==='')return false;
+    foreach($s['bank_profiles']??[] as $p)if(is_array($p)&&($p['sender']??null)===$sender)return true;
+    return false;
+}
 function dsDeposit(string $s): bool {
     $s=dsNormalize($s);
     if(preg_match('/رمز|کد\s*(?:ورود|تایید|تأیید)|otp|verification|برداشت|خرید\s*از|پرداخت\s*به/iu',$s))return false;
@@ -89,7 +99,7 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
     $manual=$type==='manual'||$verified;
     if((!$manual&&$type!=='sms')||!is_string($p['event_id']??null)||preg_match('/^[a-f0-9]{64}$/D',$p['event_id'])!==1||(!$manual&&(!is_int($p['received_at']??null)||!is_string($p['sender']??null)))||!is_string($p['body']??null))return dsReply(400,['ok'=>false,'error'=>'invalid_payload']);
     $sender=$manual?'manual':dsSender($p['sender']);$body=trim($p['body']);$at=$manual?$now:$p['received_at'];$id=$p['event_id'];
-    if((!$manual&&$sender!=='postbank')||$body===''||strlen($body)>6000||preg_match('//u',$body)!==1||!dsDeposit($body))return dsReply(422,['ok'=>false,'error'=>'rejected_non_deposit']);
+    if((!$manual&&!dsAllowedBankSender($s,$sender))||$body===''||strlen($body)>6000||preg_match('//u',$body)!==1||!dsDeposit($body))return dsReply(422,['ok'=>false,'error'=>'rejected_non_deposit']);
     $finger=hash('sha256',$manual?($verified?"manual_verified\n":"manual\n").$body:$sender."\n".$at."\n".$body);
     if(isset($s['seen'][$id])){
         if(!hash_equals($s['seen'][$id]['finger'],$finger))return dsReply(409,['ok'=>false,'error'=>'event_conflict']);
@@ -106,7 +116,7 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
 
     if(count($s['seen'])>=20000)return dsReply(503,['ok'=>false,'error'=>'inbox_capacity']);
     $s['seen'][$id]=['finger'=>$finger,'saved_at'=>$now];
-    $s['messages'][]=['id'=>$id,'sender'=>$manual?'MANUAL':'POSTBANK','source'=>$manual?'manual':'sms','verified_manual'=>$verified,'received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
+    $s['messages'][]=['id'=>$id,'sender'=>$manual?'MANUAL':strtoupper($sender),'source'=>$manual?'manual':'sms','verified_manual'=>$verified,'received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
     $s['messages']=array_slice($s['messages'],-1000);
     $s['last_contact']=$now;if(!$manual)$s['last_sms']=$now;
     return dsReply(200,['ok'=>true,'status'=>'received','event_id'=>$id,'mode'=>'review_only']);

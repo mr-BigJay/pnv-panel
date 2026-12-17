@@ -9,10 +9,65 @@ function dsPaySavePolicy(array &$s,string $account,string $card,bool $manual,boo
     $account=preg_replace('/[\s-]/u','',dsNormalize($account))??'';
     $card=preg_replace('/[\s-]/u','',dsNormalize($card))??'';
     if(($account!==''&&!preg_match('/^\d{6,24}$/D',$account))||($card!==''&&!preg_match('/^\d{16}$/D',$card))||(($manual||$auto)&&($account===''||$card==='')))throw new InvalidArgumentException('invalid_bank_mapping');
+    foreach($s['bank_profiles']??[] as $bank){
+        if(($account!==''&&$account===($bank['account']??''))||($card!==''&&$card===($bank['card']??'')))throw new InvalidArgumentException('duplicate_bank_destination');
+    }
     $old=dsPayPolicy($s);
     $p=['account'=>$account,'card'=>$card,'manual'=>$manual,'auto'=>$auto,'enabled_at'=>$now];
     if($old['account']===$account&&$old['card']===$card&&$old['manual']===$manual&&$old['auto']===$auto)$p['enabled_at']=$old['enabled_at'];
     $s['payment_policy']=$p;
+}
+// The original PostBank profile stays unchanged, including its canonical dedup key.
+function dsPayProfiles(array $s): array{
+    $legacy=dsPayPolicy($s);
+    $profiles=['postbank'=>array_merge($legacy,['id'=>'postbank','name'=>'پست‌بانک','sender'=>'postbank','format'=>'structured'])];
+    foreach($s['bank_profiles']??[] as $id=>$p)if(is_array($p)&&preg_match('/^[a-f0-9]{16}$/D',(string)$id))$profiles[$id]=array_merge($p,['id'=>(string)$id]);
+    return $profiles;
+}
+function dsPaySaveBank(array &$s,string $id,string $name,string $sender,string $account,string $card,string $format,bool $manual,bool $auto,string $sample,int $now): string{
+    $name=trim($name);$sender=dsSender($sender);
+    $account=preg_replace('/[\s-]/u','',dsNormalize($account))??'';
+    $card=preg_replace('/[\s-]/u','',dsNormalize($card))??'';
+    if($name===''||strlen($name)>100||!preg_match('/^[\p{L}\p{N}+]{2,40}$/uD',$sender)||!preg_match('/^\d{6,24}$/D',$account)||!preg_match('/^\d{16}$/D',$card)||!in_array($format,['review','structured'],true))throw new InvalidArgumentException('invalid_bank_profile');
+    if($id===''){
+        if(count($s['bank_profiles']??[])>=20)throw new InvalidArgumentException('bank_limit');
+        $id=bin2hex(random_bytes(8));
+    }elseif(!isset($s['bank_profiles'][$id]))throw new InvalidArgumentException('unknown_bank');
+    foreach(dsPayProfiles($s) as $otherId=>$other){
+        if((string)$otherId===$id)continue;
+        if($account===($other['account']??'')||$card===($other['card']??''))throw new InvalidArgumentException('duplicate_bank_destination');
+    }
+    if($format==='review'&&($manual||$auto))throw new InvalidArgumentException('review_only_bank');
+    $old=$s['bank_profiles'][$id]??null;
+    $p=['name'=>$name,'sender'=>$sender,'account'=>$account,'card'=>$card,'format'=>$format,'manual'=>$manual,'auto'=>$auto,'enabled_at'=>$now];
+    $changed=!is_array($old);
+    foreach(['sender','account','card','format','manual','auto'] as $k)if(($old[$k]??null)!==$p[$k])$changed=true;
+    if(!$changed)$p['enabled_at']=(int)$old['enabled_at'];
+    if(($manual||$auto)&&$changed&&dsPayNotice(trim($sample),$p)===null)throw new InvalidArgumentException('sample_not_compatible');
+    $s['bank_profiles'][$id]=$p;
+    return $id;
+}
+// Sender restricts automatic messages. Manual notices must identify exactly one configured destination.
+// Review-only profiles never execute financial operations; no guessed parser or fallback amount.
+function dsPaySelectProfile(array $profiles,string $body,?string $sender): array{
+    $matches=[];$review=false;
+    foreach($profiles as $p){
+        if($sender!==null&&($p['sender']??'')!==dsSender($sender))continue;
+        if(($p['format']??'review')==='review'){$review=true;continue;}
+        $n=dsPayNotice($body,$p);
+        if($n!==null)$matches[]=['policy'=>$p,'notice'=>$n];
+    }
+    if(count($matches)>1)return ['result'=>'ambiguous_payment'];
+    // A review-only account may share the masked destination; block manual inference if it can match.
+    if(count($matches)===1){
+        $m=$matches[0];
+        foreach($profiles as $p){
+            if(($p['format']??'')!=='review'||($sender!==null&&($p['sender']??'')!==dsSender($sender)))continue;
+            if(dsPayNotice($body,$p)!==null)return ['result'=>'ambiguous_payment'];
+        }
+        return $m;
+    }
+    return ['result'=>$review?'review':'bank_format_or_account'];
 }
 function dsPayNotice(string $body,array $policy): ?array{
     if(strlen($body)>499||!dsDeposit($body))return null;
@@ -157,15 +212,16 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     $manual=$type==='manual_verified'&&($payload['bank_verified']??false)===true;
     $id=(string)($payload['event_id']??'');$body=trim((string)($payload['body']??''));
     $state=$runtime['state']??'dsState';
-    $p=$state(function(array &$s)use($key){return dsAuth($s,$key)?dsPayPolicy($s):null;},false);
-    if(!$p||(!$manual&&$type!=='sms'))return dsPayResult('review');
+    $profiles=$state(function(array &$s)use($key){return dsAuth($s,$key)?dsPayProfiles($s):null;},false);
+    if(!$profiles||(!$manual&&$type!=='sms'))return dsPayResult('review');
+    $selected=dsPaySelectProfile($profiles,$body,$manual?null:(string)($payload['sender']??''));
+    if(!isset($selected['policy']))return dsPayResult($selected['result']);
+    $p=$selected['policy'];$n=$selected['notice'];
     if($manual?!$p['manual']:!$p['auto'])return dsPayResult('payment_disabled');
     if($runtime===null){
         require_once '/var/www/html/instant_pay_lib.php';
         $runtime=['lock'=>'instantPayWithStoreLock','orders'=>'dsOrderSnapshot','grace'=>'instantPayMatchGraceSeconds','rows'=>'xuiLoadPayments','approve'=>'instantPayMarkPaid','verify_panel_order'=>fn(array $o,array $rows,int $now)=>dsPayVerifiedPanelOrder($o,$rows,'xuiRenewProvisionStoreRead','xuiPaymentRowProvisionKey',$now)];
     }
-    $n=dsPayNotice($body,$p);
-    if(!$n)return dsPayResult('bank_format_or_account');
     if($n['at']<$now-86400||$n['at']>$now||(!$manual&&$n['at']<$p['enabled_at']))return dsPayResult('payment_outside_window');
     // Persist a claim before entering the existing financial engine. No uncertain retry.
     // The existing store lock serializes direct calls with the legacy Instant Pay engine.
@@ -185,7 +241,7 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
         $matches=0;foreach($rows as $row)if(is_array($row)&&dsPayCsvMatches($o,$row))$matches++;
         if($matches!==1)return dsPayResult('order_binding_failed');
         $claim=$state(function(array &$s)use($key,$p,$n,$id,$manual,$o){
-            if(!dsAuth($s,$key)||dsPayPolicy($s)!==$p)return 'payment_disabled';
+            if(!dsAuth($s,$key)||(dsPayProfiles($s)[$p['id']]??null)!==$p)return 'payment_disabled';
             if(isset($s['payment_claims'][$n['key']]))return 'previous_attempt';
             foreach($s['payment_claims']??[] as $old)if(($old['order_id']??'')===$o['id'])return 'previous_attempt';
             if(count($s['payment_claims']??[])>=20000)return 'payment_ledger_full';
@@ -216,7 +272,7 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     return $result;
 }
 // Refresh the visible conversation from durable evidence only. Never dispatch or replay a payment on feed.
-function dsPayBuildVerifiedFeed(array $data,array $snapshot,int $now,array $policy,array $rows,callable $readStore,callable $transactionKey,int $grace): array{
+function dsPayBuildVerifiedFeed(array $data,array $snapshot,int $now,array $policy,array $rows,callable $readStore,callable $transactionKey,int $grace,?array $profiles=null): array{
     if(!$snapshot['available'])return dsBuildFeed($data,$snapshot,$now);
     $verify=fn(array $o)=>dsPayVerifiedPanelOrder($o,$rows,$readStore,$transactionKey,$now);
     if($data['view']==='confirmed'){
@@ -229,12 +285,17 @@ function dsPayBuildVerifiedFeed(array $data,array $snapshot,int $now,array $poli
     }
     $feed=dsBuildFeed($data,$snapshot,$now);
     foreach($feed['items'] as &$m){
-        $n=dsPayNotice((string)($m['body']??''),$policy);
+        $messagePolicy=$policy;
+        if($profiles!==null){
+            $selection=dsPaySelectProfile($profiles,(string)($m['body']??''),($m['source']??'')==='manual'?null:(string)($m['sender']??''));
+            if(!isset($selection['policy']))continue;
+            $messagePolicy=$selection['policy'];$n=$selection['notice'];
+        }else $n=dsPayNotice((string)($m['body']??''),$messagePolicy);
         if(!$n)continue;
         // Only re-evaluate observed recent messages; never infer a new payment from an old notice.
         if($n['at']<$now-86400||$n['at']>$now)continue;
         if(($m['source']??'')==='manual'&&empty($m['verified_manual']))continue;
-        $d=dsPayDecision($snapshot['orders'],$policy,$n,$now,$grace,$verify);
+        $d=dsPayDecision($snapshot['orders'],$messagePolicy,$n,$now,$grace,$verify);
         if($d['result']==='already_confirmed'){
             $report=dsPayResult('already_confirmed',$d['order']);
             if(isset($d['confirmation_basis']))$report['confirmation_basis']=$d['confirmation_basis'];
