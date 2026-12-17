@@ -29,6 +29,7 @@ function dsState(callable $fn, bool $write=true, string $dir=PNV_SMS_DIR): mixed
 }
 function dsPair(array &$s,int $now): string{
     $key=bin2hex(random_bytes(32));
+    $s['report_since']=(int)($s['report_since']??$s['device']['issued_at']??$now);
     $s['device']=['hash'=>hash('sha256',$key),'issued_at'=>$now];
     foreach(['last_contact','last_test','last_sms','rate_minute','rate_count'] as $k)$s[$k]=0;
     return $key;
@@ -79,7 +80,7 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
         $view=$p['view']??'messages';$page=$p['page']??1;
         if(!in_array($view,['messages','confirmed'],true)||!is_int($page)||$page<1||$page>100)return dsReply(400,['ok'=>false,'error'=>'invalid_feed']);
         $s['last_contact']=$now;
-        return dsReply(200,['ok'=>true,'status'=>'feed','mode'=>'review_only','view'=>$view,'page'=>$page,'since'=>(int)$s['device']['issued_at'],'inbox'=>$s['messages']]);
+        return dsReply(200,['ok'=>true,'status'=>'feed','mode'=>'review_only','view'=>$view,'page'=>$page,'since'=>(int)($s['report_since']??$s['device']['issued_at']),'inbox'=>$s['messages']]);
     }
     $manual=$type==='manual';
     if((!$manual&&$type!=='sms')||!is_string($p['event_id']??null)||preg_match('/^[a-f0-9]{64}$/D',$p['event_id'])!==1||(!$manual&&(!is_int($p['received_at']??null)||!is_string($p['sender']??null)))||!is_string($p['body']??null))return dsReply(400,['ok'=>false,'error'=>'invalid_payload']);
