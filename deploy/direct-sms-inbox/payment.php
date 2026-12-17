@@ -44,8 +44,8 @@ function dsPayNotice(string $body,array $policy): ?array{
     return ['key'=>$key,'amount'=>$amount,'at'=>$at+($second??0),'latest_at'=>$at+($second??59),'date'=>$date,'time'=>$clock,'balance'=>$balance];
 }
 function dsPayOrderCard(array $o): string{return preg_replace('/[\s-]/u','',dsNormalize((string)($o['card']??'')))??'';}
-function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace): array{
-    $eligible=[];$used=[];$ambiguous=false;
+function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace,?callable $verifyPanelRenewal=null): array{
+    $eligible=[];$used=[];$panelRenewed=[];$ambiguous=false;
     $at=$n['at'];$amount=$n['amount'];
     $latest=min($now,(int)($n['latest_at']??$at));
     foreach($orders as $o){
@@ -57,7 +57,13 @@ function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace): arr
             if($old&&hash_equals($old['key'],$n['key'])){$used[]=$o;continue;}
             $received=(int)($o['payment_received_at']??0)?: (int)($o['paid_at']??0);
             // A prior same-amount order without comparable bank evidence is ambiguous, not a new payment.
-            if(!$old&&(($received>0&&abs($received-$at)<=86400)||($created>0&&abs($created-$at)<=86400)))$ambiguous=true;
+            if(!$old&&(($received>0&&abs($received-$at)<=86400)||($created>0&&abs($created-$at)<=86400))){
+                // A panel-confirmed renewal is an order-status report, not attribution of this SMS.
+                // Keep all competing or unverifiable candidates ambiguous.
+                $paid=(int)($o['paid_at']??0);
+                if($status==='paid'&&($o['type']??'')==='تمدید'&&trim((string)($o['matched_text']??''))===''&&(int)($o['provision_synced_at']??0)>0&&$created>0&&$created<=$latest&&$expiry>0&&$at<=$expiry+$grace&&$paid>=$at&&$paid<=$now&&dsPayOrderCard($o)===$p['card'])$panelRenewed[]=$o;
+                else $ambiguous=true;
+            }
             continue;
         }
         // A minute-only SMS represents [HH:mm:00, HH:mm:59], not an exact second.
@@ -66,10 +72,23 @@ function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace): arr
         if(dsPayOrderCard($o)!==$p['card'])continue;
         $eligible[]=$o;
     }
+    if(count($panelRenewed)>0){
+        if(count($panelRenewed)===1&&!$ambiguous&&count($eligible)===0&&count($used)===0&&$verifyPanelRenewal!==null&&$verifyPanelRenewal($panelRenewed[0]))return ['result'=>'already_confirmed','order'=>$panelRenewed[0],'confirmation_basis'=>'verified_panel_renewal'];
+        return ['result'=>'ambiguous_payment'];
+    }
     if(count($used)===1&&!$ambiguous)return ['result'=>($used[0]['status']==='paid'?'already_confirmed':'previously_received'),'order'=>$used[0]];
     if(count($used)>0||$ambiguous||count($eligible)>1)return ['result'=>'ambiguous_payment'];
     if(count($eligible)!==1)return ['result'=>'unmatched_payment'];
     return ['result'=>'ready','order'=>$eligible[0]];
+}
+// Read-only: require one exact CSV renewal and the existing engine's persisted provisioning evidence.
+function dsPayVerifyPanelRenewal(array $o,array $rows,callable $bind,callable $verify): bool{
+    $matches=[];
+    foreach($rows as $row)if(is_array($row)&&$bind($o,$row))$matches[]=$row;
+    if(count($matches)!==1||trim((string)($matches[0][6]??''))!=='تایید شد')return false;
+    $e=$verify($matches[0],$o);
+    $link=trim((string)($o['link']??''));
+    return !empty($e['ok'])&&$link!==''&&$link===trim((string)($e['link']??''));
 }
 function dsPayCsvMatches(array $o,array $row): bool{
     $target=($o['type']??'')==='تمدید'?($o['sub']??''):($o['subname']??'');
@@ -100,7 +119,7 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     if($manual?!$p['manual']:!$p['auto'])return dsPayResult('payment_disabled');
     if($runtime===null){
         require_once '/var/www/html/instant_pay_lib.php';
-        $runtime=['lock'=>'instantPayWithStoreLock','orders'=>'dsOrderSnapshot','grace'=>'instantPayMatchGraceSeconds','rows'=>'xuiLoadPayments','approve'=>'instantPayMarkPaid'];
+        $runtime=['lock'=>'instantPayWithStoreLock','orders'=>'dsOrderSnapshot','grace'=>'instantPayMatchGraceSeconds','rows'=>'xuiLoadPayments','approve'=>'instantPayMarkPaid','verify_panel_renewal'=>fn(array $o)=>dsPayVerifyPanelRenewal($o,xuiLoadPayments(),'instantPayRenewOrderBindsCsv','instantPayRenewProvisionEvidence')];
     }
     $n=dsPayNotice($body,$p);
     if(!$n)return dsPayResult('bank_format_or_account');
@@ -110,8 +129,12 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     $result=$runtime['lock'](function()use($key,$p,$n,$id,$body,$manual,$now,$state,$runtime){
         $orders=$runtime['orders']();
         if(!$orders['available'])return dsPayResult('orders_unavailable');
-        $decision=dsPayDecision($orders['orders'],$p,$n,$now,$runtime['grace']());
-        if($decision['result']!=='ready')return dsPayResult($decision['result'],$decision['order']??null);
+        $decision=dsPayDecision($orders['orders'],$p,$n,$now,$runtime['grace'](),$runtime['verify_panel_renewal']??null);
+        if($decision['result']!=='ready'){
+            $report=dsPayResult($decision['result'],$decision['order']??null);
+            if(isset($decision['confirmation_basis']))$report['confirmation_basis']=$decision['confirmation_basis'];
+            return $report;
+        }
         $o=$decision['order'];$idx=(int)($o['csv_index']??-1);
         $rows=$runtime['rows']();
         if($idx<0||!isset($rows[$idx])||!dsPayCsvMatches($o,$rows[$idx]))return dsPayResult('order_binding_failed');
