@@ -21,7 +21,7 @@ function dsPaySavePolicy(array &$s,string $account,string $card,bool $manual,boo
 function dsPayProfiles(array $s): array{
     $legacy=dsPayPolicy($s);
     $profiles=['postbank'=>array_merge($legacy,['id'=>'postbank','name'=>'پست‌بانک','sender'=>'postbank','format'=>'structured'])];
-    foreach($s['bank_profiles']??[] as $id=>$p)if(is_array($p)&&preg_match('/^[a-f0-9]{16}$/D',(string)$id))$profiles[$id]=array_merge($p,['id'=>$id]);
+    foreach($s['bank_profiles']??[] as $id=>$p)if(is_array($p)&&preg_match('/^[a-f0-9]{16}$/D',(string)$id))$profiles[$id]=array_merge($p,['id'=>(string)$id]);
     return $profiles;
 }
 function dsPaySaveBank(array &$s,string $id,string $name,string $sender,string $account,string $card,string $format,bool $manual,bool $auto,string $sample,int $now): string{
@@ -34,7 +34,7 @@ function dsPaySaveBank(array &$s,string $id,string $name,string $sender,string $
         $id=bin2hex(random_bytes(8));
     }elseif(!isset($s['bank_profiles'][$id]))throw new InvalidArgumentException('unknown_bank');
     foreach(dsPayProfiles($s) as $otherId=>$other){
-        if($otherId===$id)continue;
+        if((string)$otherId===$id)continue;
         if($account===($other['account']??'')||$card===($other['card']??''))throw new InvalidArgumentException('duplicate_bank_destination');
     }
     if($format==='review'&&($manual||$auto))throw new InvalidArgumentException('review_only_bank');
