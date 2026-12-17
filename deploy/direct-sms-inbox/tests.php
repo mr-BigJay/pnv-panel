@@ -56,7 +56,7 @@ expect(dsAccept($s,str_repeat('f',64),$q,$now)[0]===401,'feed requires authentic
 $paid=['id'=>'order1','user'=>'sample','type'=>'تمدید','plan'=>'20 GB','code'=>1234,'amount'=>998190,'currency'=>'rial','status'=>'paid','created_at'=>$now-30,'payment_received_at'=>$now-9,'paid_at'=>$now-8,'matched_text'=>$body,'link'=>'secret-link','card'=>'secret-card'];
 $pending=$paid;$pending['id']='order2';$pending['status']='waiting';$pending['paid_at']=0;$pending['matched_text']='';
 $other=$paid;$other['id']='order3';$other['amount']=2000000;$other['matched_text']='different text';$other['paid_at']=$now;
-$old=$paid;$old['id']='old';$old['paid_at']=$now-120;
+$old=$paid;$old['id']='old';$old['paid_at']=$now-120;$old['created_at']=$now-200;$old['matched_text']='old transaction';
 $orders=['available'=>true,'orders'=>[$paid,$pending,$other,$old]];
 $r=dsBuildFeed(dsAccept($s,$key,$q,$now+2)[1],$orders,$now+2);
 expect($r['items'][0]['result']==='candidate'&&$r['items'][0]['order']===null,'same amount alone never confirmed');
