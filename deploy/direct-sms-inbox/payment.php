@@ -215,6 +215,39 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     if(!is_array($result)||!isset($result['result']))return dsPayResult('previous_attempt');
     return $result;
 }
+// Refresh the visible conversation from durable evidence only. Never dispatch or replay a payment on feed.
+function dsPayBuildVerifiedFeed(array $data,array $snapshot,int $now,array $policy,array $rows,callable $readStore,callable $transactionKey,int $grace): array{
+    if(!$snapshot['available'])return dsBuildFeed($data,$snapshot,$now);
+    $verify=fn(array $o)=>dsPayVerifiedPanelOrder($o,$rows,$readStore,$transactionKey,$now);
+    if($data['view']==='confirmed'){
+        $since=max((int)$data['since'],$now-30*86400);
+        foreach($snapshot['orders'] as &$o){
+            if(!is_array($o)||($o['status']??'')==='paid'||(int)($o['created_at']??0)<$since-$grace-86400)continue;
+            $verified=$verify($o);if($verified!==null)$o=$verified;
+        }unset($o);
+        return dsBuildFeed($data,$snapshot,$now);
+    }
+    $feed=dsBuildFeed($data,$snapshot,$now);
+    foreach($feed['items'] as &$m){
+        $n=dsPayNotice((string)($m['body']??''),$policy);
+        if(!$n)continue;
+        // Only re-evaluate observed recent messages; never infer a new payment from an old notice.
+        if($n['at']<$now-86400||$n['at']>$now)continue;
+        if(($m['source']??'')==='manual'&&empty($m['verified_manual']))continue;
+        $d=dsPayDecision($snapshot['orders'],$policy,$n,$now,$grace,$verify);
+        if($d['result']==='already_confirmed'){
+            $report=dsPayResult('already_confirmed',$d['order']);
+            if(isset($d['confirmation_basis']))$report['confirmation_basis']=$d['confirmation_basis'];
+            // Keep the original successful receipt label if the transaction was actually executed by Direct.
+            if(($m['execution']['result']??'')==='confirmed'&&!isset($d['confirmation_basis']))$report['result']='confirmed';
+            $m['execution']=$report;$m['order']=$report['order'];$m['result']=$report['result'];
+        }elseif(($m['execution']['confirmation_basis']??'')==='verified_panel_renewal'||($m['execution']['confirmation_basis']??'')==='verified_panel_purchase'){
+            // A previously reported panel confirmation must still have unambiguous current evidence.
+            $m['result']=$d['result']==='ambiguous_payment'?'ambiguous_payment':'previous_attempt';$m['order']=null;
+        }
+    }unset($m);
+    return $feed;
+}
 function dsPayDispatch(string $key,array $p,int $code,array $reply): array{
     if($code!==200||!in_array($p['type']??'',['sms','manual_verified'],true)||!in_array($reply['status']??'',['received','duplicate'],true))return $reply;
     try{
