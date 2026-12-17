@@ -17,10 +17,10 @@ try{
     [$code,$data]=dsState(function(array &$s)use($key,$p){return dsAccept($s,$key,$p,time());});
     if($code===401)$data['error']='connection_key_not_paired';
     if($code===200&&($data['status']??'')==='feed'){
-        $policy=dsState(fn(array &$s)=>dsAuth($s,$key)?dsPayPolicy($s):null,false);
-        if($policy===null)smsRespond(401,['ok'=>false,'error'=>'connection_key_not_paired']);
+        $profiles=dsState(fn(array &$s)=>dsAuth($s,$key)?dsPayProfiles($s):null,false);
+        if($profiles===null)smsRespond(401,['ok'=>false,'error'=>'connection_key_not_paired']);
         require_once '/var/www/html/instant_pay_lib.php';
-        $data=dsPayBuildVerifiedFeed($data,dsOrderSnapshot(),time(),$policy,xuiLoadPayments(),'xuiRenewProvisionStoreRead','xuiPaymentRowProvisionKey',instantPayMatchGraceSeconds());
+        $data=dsPayBuildVerifiedFeed($data,dsOrderSnapshot(),time(),$profiles['postbank'],xuiLoadPayments(),'xuiRenewProvisionStoreRead','xuiPaymentRowProvisionKey',instantPayMatchGraceSeconds(),$profiles);
     }
     $data=dsPayDispatch($key,$p,$code,$data);
     smsRespond($code,$data);
