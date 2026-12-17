@@ -111,6 +111,7 @@ function dsPayExecute(string $key,array $payload,int $now): array{
         $claim=dsState(function(array &$s)use($key,$p,$n,$id,$manual,$o){
             if(!dsAuth($s,$key)||dsPayPolicy($s)!==$p)return 'payment_disabled';
             if(isset($s['payment_claims'][$n['key']]))return 'previous_attempt';
+            foreach($s['payment_claims']??[] as $old)if(($old['order_id']??'')===$o['id'])return 'previous_attempt';
             if(count($s['payment_claims']??[])>=20000)return 'payment_ledger_full';
             $s['payment_claims'][$n['key']]=['order_id'=>$o['id'],'event_id'=>$id,'claimed_at'=>time(),'source'=>$manual?'manual':'sms'];
             dsPayRecord($s,$id,dsPayResult('processing',$o));
