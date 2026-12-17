@@ -27,7 +27,7 @@ public class Store extends SQLiteOpenHelper {
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try {
             // SMS broadcast and inbox may use slightly different receive timestamps.
-            try(android.database.Cursor c=d.rawQuery("SELECT _id FROM queue WHERE bank=? AND body=? AND received BETWEEN ? AND ? LIMIT 1",
+            if(!DirectRelay.mode(context))try(android.database.Cursor c=d.rawQuery("SELECT _id FROM queue WHERE bank=? AND body=? AND received BETWEEN ? AND ? LIMIT 1",
                 new String[]{bank,body,Long.toString(time-120000),Long.toString(time+120000)})){
                 if(c.moveToFirst()){d.setTransactionSuccessful();return false;}
             }
