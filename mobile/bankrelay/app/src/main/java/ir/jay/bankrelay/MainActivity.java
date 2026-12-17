@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private void home() {
         screen("پیام‌رسان واریز");
-        label(DirectRelay.mode(this)?"نسخه ۰٫۸ Direct — ارسال مستقیم چندبانکی به پنل\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
+        label(DirectRelay.mode(this)?"نسخه ۰٫۹ Direct — ثبت و همگام‌سازی بانک‌ها\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
         Switch active = new Switch(this); active.setText("دریافت پیامک بانک‌های ثبت‌شده");
         active.setChecked(prefs.getBoolean("enabled",false)); page.addView(active);
         active.setOnCheckedChangeListener((v,on) -> {
@@ -51,19 +51,52 @@ public class MainActivity extends Activity {
         button("صف پیام‌ها", this::queue);
         button("عیب‌یابی کامل (Diagnose)", this::diagnose);
         button("گزارش دریافت و تنظیمات پیامک", this::diagnostics);
-        label("فقط پیامک‌های جدید با فرستندهٔ مطابق و عبارت واریز وارد صف می‌شوند. رمز ورود و برداشت کنار گذاشته می‌شوند. شماره کارت صرفاً یادداشت شماست و به متن پیام اضافه نمی‌شود.",14);
+        label("فقط پیامک‌های جدید با فرستندهٔ مطابق و عبارت واریز وارد صف می‌شوند. رمز ورود و برداشت کنار گذاشته می‌شوند. اطلاعات بانک برای تطبیق مقصد با سفارش‌های پنل استفاده می‌شود.",14);
     }
     private void banks() {
         screen("بانک‌های من"); button("بازگشت",this::home);
-        try (Store db = new Store(this); Cursor c = db.getReadableDatabase().rawQuery("SELECT _id,name,card,sender FROM banks ORDER BY _id DESC", null)) {
+        if(DirectRelay.mode(this)){
+            button("افزودن بانک",()->bank(-1));
+            button("دریافت بانک‌ها از پنل",()->network(()->{
+                org.json.JSONArray items=DirectRelay.listBanks(this);
+                try(Store db=new Store(this)){for(int i=0;i<items.length();i++)db.syncBank(items.getJSONObject(i),-1);}
+                return "بانک‌های پنل دریافت شدند: "+items.length()+" مورد";
+            },this::banks));
+        }
+        try (Store db = new Store(this); Cursor c = db.getReadableDatabase().rawQuery("SELECT _id,name,card,sender,panel_id FROM banks ORDER BY _id DESC", null)) {
             while(c.moveToNext()) {
                 long id = c.getLong(0); String card = c.getString(2);
                 String last = card.length()>4 ? card.substring(card.length()-4) : card;
-                button(c.getString(1) + " • " + last + " • " + c.getString(3), () -> bank(id));
+                button(c.getString(1) + " • " + last + " • " + c.getString(3)+(DirectRelay.mode(this)?(c.getString(4).isEmpty()?" • نیازمند ثبت در پنل":" • ثبت‌شده در پنل"):""), () -> bank(id));
             }
         }
     }
+    private void directBank(long id){
+        String name="",sender="",account="",card="",panelId="";
+        if(id>=0)try(Store db=new Store(this); Cursor r=db.getReadableDatabase().rawQuery("SELECT name,sender,account,card,panel_id FROM banks WHERE _id=?",new String[]{Long.toString(id)})){
+            if(r.moveToFirst()){name=r.getString(0);sender=r.getString(1);account=r.getString(2);card=r.getString(3);panelId=r.getString(4);}
+        }
+        screen(id<0?"افزودن بانک":"ویرایش بانک");
+        label("اطلاعات را یک بار وارد کنید. ثبت بانک در پنل و فعال شدن بررسی واریزهای معتبر آن به صورت خودکار انجام می‌شود.",14);
+        EditText n=field("نام بانک",name), se=field("نام یا شماره فرستنده",sender), ac=field("شماره حساب",account), ca=field("شماره کارت",card);
+        ac.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);ca.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        final String registered=panelId;
+        if(!registered.isEmpty()){ac.setEnabled(false);ca.setEnabled(false);}
+        button("ثبت بانک و همگام‌سازی با پنل",()->{
+            final String nn=n.getText().toString().trim(),ss=DepositFilter.sender(se.getText().toString()),aa=DepositFilter.normalize(ac.getText().toString()).replaceAll("[\\s-]",""),cc=DepositFilter.normalize(ca.getText().toString()).replaceAll("[\\s-]","");
+            if(nn.isEmpty()||ss.isEmpty()||!aa.matches("[0-9]{6,24}")||!cc.matches("[0-9]{16}")){toast("نام، فرستنده، شماره حساب و شماره کارت ۱۶ رقمی را کامل کنید.");return;}
+            network(()->{
+                org.json.JSONObject b=DirectRelay.registerBank(this,nn,ss,aa,cc,registered);
+                try(Store db=new Store(this)){db.syncBank(b,id);}
+                SendJob.schedule(this);
+                return "بانک در پنل ثبت شد و در گوشی ذخیره شد. واریزهای جدید و معتبر بررسی می‌شوند.";
+            },this::banks);
+        });
+        if(id>=0)button("حذف از گوشی",()->new AlertDialog.Builder(this).setMessage("بانک فقط از گوشی حذف می‌شود. برای توقف پردازش آن از پنل استفاده کنید.").setPositiveButton("حذف",(d,w)->{try(Store db=new Store(this)){db.getWritableDatabase().delete("banks","_id=?",new String[]{Long.toString(id)});}banks();}).setNegativeButton("انصراف",null).show());
+        button("بازگشت",this::banks);
+    }
     private void bank(long id) {
+        if(DirectRelay.mode(this)){directBank(id);return;}
         String name="", card="", sender="", keywords="واریز,بستانکار"; int selected=-1;
         if (id>=0) try (Store db=new Store(this); Cursor c=db.getReadableDatabase().rawQuery("SELECT name,card,sender,keywords,sub FROM banks WHERE _id=?",new String[]{Long.toString(id)})) {
             if(c.moveToFirst()){name=c.getString(0);card=c.getString(1);sender=c.getString(2);keywords=c.getString(3);selected=c.getInt(4);}
