@@ -49,9 +49,15 @@ public final class DepositConversationActivity extends Activity {
         super.onCreate(b);
         if(!DirectRelay.mode(this)){finish();return;}
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        // Keep screenshots/recent-app previews from revealing account and payment information.
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout root=column();root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(BG);root.setPadding(dp(12),dp(10),dp(12),dp(10));setContentView(root);
+        if(android.os.Build.VERSION.SDK_INT>=35){
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.ime()|android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(dp(12)+safe.left,dp(10)+safe.top,dp(12)+safe.right,dp(10)+safe.bottom);
+                return insets;
+            });
+            root.requestApplyInsets();
+        }
         LinearLayout header=row();TextView title=text("بازوی واریزها",22,INK);title.setTypeface(null,Typeface.BOLD);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));header.addView(button("بازگشت",this::finish));root.addView(header);
         status=text("در حال اتصال به پنل…",13,MUTED);root.addView(status);
         LinearLayout tabs=row();messages=button("گفت‌وگو",()->select("messages"));confirmed=button("تأییدهای پنل",()->select("confirmed"));weight(tabs,messages);weight(tabs,confirmed);root.addView(tabs);
