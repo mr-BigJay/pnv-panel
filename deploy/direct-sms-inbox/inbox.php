@@ -1,0 +1,101 @@
+<?php
+declare(strict_types=1);
+// Direct SMS inbox. It intentionally never invokes the payment approval engine.
+const PNV_SMS_DIR = '/var/lib/pnv-direct-sms';
+function dsInitial(): array {return ['device'=>null,'last_contact'=>0,'last_test'=>0,'last_sms'=>0,'rate_minute'=>0,'rate_count'=>0,'messages'=>[],'seen'=>[]];}
+function dsState(callable $fn, bool $write=true, string $dir=PNV_SMS_DIR): mixed {
+    $lock=fopen($dir.'/state.lock','c');
+    if(!$lock)throw new RuntimeException('storage_unavailable');
+    @chmod($dir.'/state.lock',0600);
+    try{
+        if(!flock($lock,$write?LOCK_EX:LOCK_SH))throw new RuntimeException('lock_failed');
+        $path=$dir.'/state.json';
+        $raw=file_get_contents($path);
+        $s=json_decode($raw===false?'':$raw,true);
+        if(!is_array($s)||!is_array($s['messages']??null)||!is_array($s['seen']??null))throw new RuntimeException('storage_corrupt');
+        $before=$s;
+        $result=$fn($s);
+        if($write&&$before!==$s){
+            $tmp=tempnam($dir,'.sms-');
+            if($tmp===false)throw new RuntimeException('storage_unavailable');
+            try{
+                if(dirname($tmp)!==$dir||!chmod($tmp,0600))throw new RuntimeException('storage_unavailable');
+                $json=json_encode($s,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+                if(file_put_contents($tmp,$json)!==strlen($json)||!rename($tmp,$path))throw new RuntimeException('storage_write_failed');
+            }finally{if(is_file($tmp))unlink($tmp);}
+        }
+        return $result;
+    }finally{flock($lock,LOCK_UN);fclose($lock);}
+}
+function dsPair(array &$s,int $now): string{
+    $key=bin2hex(random_bytes(32));
+    $s['device']=['hash'=>hash('sha256',$key),'issued_at'=>$now];
+    foreach(['last_contact','last_test','last_sms','rate_minute','rate_count'] as $k)$s[$k]=0;
+    return $key;
+}
+function dsAuth(array $s,string $key): bool {
+    return preg_match('/^[a-f0-9]{64}$/D',$key)===1&&is_string($s['device']['hash']??null)&&hash_equals($s['device']['hash'],hash('sha256',$key));
+}
+function dsNormalize(string $s): string{
+    return strtr($s,['۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9','٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9','ي'=>'ی','ى'=>'ی','ك'=>'ک','٬'=>',',"\u{200c}"=>' ']);
+}
+function dsSender(string $s): string{return strtolower(preg_replace('/[\s\p{Cf}\p{Z}()-]/u','',dsNormalize($s))??'');}
+function dsDeposit(string $s): bool {
+    $s=dsNormalize($s);
+    if(preg_match('/رمز|کد\s*(?:ورود|تایید|تأیید)|otp|verification|برداشت|خرید\s*از|پرداخت\s*به/iu',$s))return false;
+    return preg_match('/واریز|بستانکار/u',$s)===1;
+}
+function dsAmount(string $body): ?int {
+    // Deliberately conservative; do not infer a unit or use balance/date/card digits.
+    $s=dsNormalize($body);
+    $s=preg_replace('/^\s*(?:مانده|موجودی)\s*[:：]?.*$/mu','',$s)??'';
+    $values=[];
+    if(preg_match_all('/(?:\+\s*|(?:مبلغ\s*(?:واریز)?|واریز)\s*[:：]?\s*)(\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d,])\s*(ریال|تومان)?/u',$s,$m,PREG_SET_ORDER)){
+        foreach($m as $row){
+            $n=(int)str_replace(',','',$row[1]);$unit=$row[2]??'';
+            if($unit==='تومان')$n*=10;
+            // A leading plus is the established PostBank rial format; plain number needs explicit unit.
+            if($unit===''&&!str_starts_with(ltrim($row[0]),'+'))continue;
+            if($n>=1000&&$n<=999999999999)$values[$n]=true;
+        }
+    }
+    return count($values)===1?(int)array_key_first($values):null;
+}
+function dsReply(int $http,array $v): array{return [$http,$v];}
+function dsAccept(array &$s,string $key,array $p,int $now): array{
+    if(!dsAuth($s,$key))return dsReply(401,['ok'=>false,'error'=>'unauthorized']);
+    $minute=intdiv($now,60);
+    if($s['rate_minute']!==$minute){$s['rate_minute']=$minute;$s['rate_count']=0;}
+    if(++$s['rate_count']>120)return dsReply(429,['ok'=>false,'error'=>'rate_limit']);
+    $s['messages']=array_values(array_filter($s['messages'],fn($m)=>(int)$m['saved_at']>=$now-30*86400));
+    $s['seen']=array_filter($s['seen'],fn($m)=>(int)$m['saved_at']>=$now-30*86400);
+    $type=$p['type']??'';
+    if($type==='test'||$type==='heartbeat'){
+        $s['last_contact']=$now;
+        if($type==='test')$s['last_test']=$now;
+        return dsReply(200,['ok'=>true,'status'=>$type==='test'?'test_ok':'online','server_time'=>$now,'mode'=>'review_only']);
+    }
+    if($type!=='sms'||!is_string($p['event_id']??null)||preg_match('/^[a-f0-9]{64}$/D',$p['event_id'])!==1||!is_int($p['received_at']??null)||!is_string($p['sender']??null)||!is_string($p['body']??null))return dsReply(400,['ok'=>false,'error'=>'invalid_payload']);
+    $sender=dsSender($p['sender']);$body=trim($p['body']);$at=$p['received_at'];$id=$p['event_id'];
+    if($sender!=='postbank'||$body===''||strlen($body)>6000||preg_match('//u',$body)!==1||!dsDeposit($body))return dsReply(422,['ok'=>false,'error'=>'rejected_non_deposit']);
+    $finger=hash('sha256',$sender."\n".$at."\n".$body);
+    if(isset($s['seen'][$id])){
+        if(!hash_equals($s['seen'][$id]['finger'],$finger))return dsReply(409,['ok'=>false,'error'=>'event_conflict']);
+        $s['last_contact']=$now;return dsReply(200,['ok'=>true,'status'=>'duplicate','event_id'=>$id,'mode'=>'review_only']);
+    }
+    if($at<(int)$s['device']['issued_at']||$at<$now-86400||$at>$now+300)return dsReply(422,['ok'=>false,'error'=>'outside_new_message_window']);
+    foreach($s['seen'] as $old){
+        if(hash_equals($old['finger'],$finger)){
+            $s['last_contact']=$now;
+            return dsReply(200,['ok'=>true,'status'=>'duplicate','event_id'=>$id,'mode'=>'review_only']);
+        }
+    }
+    // Keep a bounded, private inbox and a longer duplicate history; no money movement in this module.
+
+    if(count($s['seen'])>=20000)return dsReply(503,['ok'=>false,'error'=>'inbox_capacity']);
+    $s['seen'][$id]=['finger'=>$finger,'saved_at'=>$now];
+    $s['messages'][]=['id'=>$id,'sender'=>'POSTBANK','received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
+    $s['messages']=array_slice($s['messages'],-1000);
+    $s['last_contact']=$now;$s['last_sms']=$now;
+    return dsReply(200,['ok'=>true,'status'=>'received','event_id'=>$id,'mode'=>'review_only']);
+}

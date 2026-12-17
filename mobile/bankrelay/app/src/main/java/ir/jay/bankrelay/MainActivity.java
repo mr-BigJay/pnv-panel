@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private void home() {
         screen("پیام‌رسان واریز");
-        label("نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
+        label(DirectRelay.mode(this)?"نسخه ۰٫۵ Direct — ارسال مستقیم به پنل\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
         Switch active = new Switch(this); active.setText("دریافت پیامک بانک‌های ثبت‌شده");
         active.setChecked(prefs.getBoolean("enabled",false)); page.addView(active);
         active.setOnCheckedChangeListener((v,on) -> {
@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
         });
         button("افزودن بانک", () -> bank(-1));
         button("بانک‌های من", this::banks);
-        button("مقصد بله", this::connection);
+        if(DirectRelay.mode(this))button("اتصال مستقیم به پنل",this::directConnection);else button("مقصد بله", this::connection);
         button("صف پیام‌ها", this::queue);
         button("عیب‌یابی کامل (Diagnose)", this::diagnose);
         button("گزارش دریافت و تنظیمات پیامک", this::diagnostics);
@@ -93,9 +93,9 @@ public class MainActivity extends Activity {
         button("بازگشت",this::banks);
     }
     private void diagnose(){
-        screen("عیب‌یابی دریافت و ارسال — ۰٫۴");
+        screen(DirectRelay.mode(this)?"عیب‌یابی دریافت و ارسال — Direct":"عیب‌یابی دریافت و ارسال — ۰٫۴");
         button("بازگشت",this::home);
-        label("صندوق و فیلترها بدون وارد کردن پیام به صف بررسی می‌شوند. اتصال و مقصد بله با یک درخواست بررسی می‌شود؛ پیام ارسال نمی‌شود. گزارش شامل متن پیامک، شماره کارت یا توکن نیست.",14);
+        label("صندوق و فیلترها بدون وارد کردن پیام به صف بررسی می‌شوند. وضعیت اتصال در گزارش بررسی می‌شود؛ پیام ارسال نمی‌شود. گزارش شامل متن پیامک، شماره کارت یا توکن نیست.",14);
         TextView result=new TextView(this);result.setTextSize(15);result.setTextIsSelectable(true);
         Button run=new Button(this);run.setText("شروع عیب‌یابی");page.addView(run);
         Button copy=new Button(this);copy.setText("کپی گزارش عیب‌یابی");copy.setEnabled(false);page.addView(copy);page.addView(result);
@@ -137,9 +137,9 @@ public class MainActivity extends Activity {
     private boolean busy=false;
     interface Task { String run() throws Exception; }
     private void network(Task task,Runnable success) {
-        if(busy){toast("در حال ارتباط با بله…");return;}busy=true;
+        if(busy){toast("در حال ارتباط…");return;}busy=true;
         new Thread(()->{String result;boolean ok;
-            try{result=task.run();ok=true;}catch(Exception e){result=e instanceof BaleApi.RpcError?e.getMessage():"ارتباط یا پاسخ بله تأیید نشد. اینترنت و وضعیت حساب را بررسی کنید.";ok=false;}
+            try{result=task.run();ok=true;}catch(Exception e){result=DirectRelay.mode(this)?DirectRelay.failure(e):e instanceof BaleApi.RpcError?e.getMessage():"ارتباط یا پاسخ بله تأیید نشد. اینترنت و وضعیت حساب را بررسی کنید.";ok=false;}
             final String message=result;final boolean done=ok;
             runOnUiThread(()->{busy=false;if(isFinishing()||isDestroyed())return;new AlertDialog.Builder(this).setMessage(message).setPositiveButton("باشه",null).show();if(done)success.run();});
         },"bale-connect").start();
@@ -171,13 +171,38 @@ public class MainActivity extends Activity {
         if(Vault.has(this))button("حذف نشست از این گوشی",()->{prefs.edit().putBoolean("auto",false).putBoolean("tested",false).remove("peer").remove("verified_target").commit();Vault.clear(this);try(Store db=new Store(this)){db.getWritableDatabase().execSQL("UPDATE queue SET status='awaiting_connection' WHERE status='pending'");}transaction="";toast("نشست محلی حذف شد؛ برای لغو نشست از تنظیمات دستگاه‌های بله استفاده کنید.");connection();});
         button("بازگشت",this::home);
     }
+
+    private void directConnection(){
+        screen("اتصال مستقیم به پنل");
+        label("بدون بله • "+DirectRelay.ENDPOINT,14);
+        label(DirectRelay.paired(this)?"کلید اتصال روی گوشی ذخیره شده":"کلید اتصال وارد نشده",16);
+        label("آخرین ارتباط: "+(prefs.getLong("direct_last_contact",0)>0?android.text.format.DateFormat.format("yyyy/MM/dd HH:mm:ss",prefs.getLong("direct_last_contact",0)):"ثبت نشده"),14);
+        String err=prefs.getString("direct_error","");if(!err.isEmpty())label(err,14);
+        EditText key=field("کلید ۶۴ کاراکتری از داشبورد","");
+        key.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setSaveEnabled(false);
+        button("ذخیره کلید و تست اتصال",()->{
+            String value=key.getText().toString().trim();key.setText("");
+            network(()->{DirectRelay.pair(this,value);DirectRelay.test(this);return "تست موفق: پنل پاسخ ثبت غیرمالی را تأیید کرد. ارسال خودکار را روشن کنید.";},this::directConnection);
+        });
+        button("تست اتصال بدون پیام مالی",()->network(()->{DirectRelay.test(this);return "ارتباط مستقیم با پنل تأیید شد.";},this::directConnection));
+        Switch auto=new Switch(this);auto.setText("ارسال خودکار پیامک‌های جدید به پنل");auto.setChecked(prefs.getBoolean("direct_auto",false));page.addView(auto);
+        auto.setOnCheckedChangeListener((v,on)->{
+            if(on&&(!DirectRelay.paired(this)||!prefs.getBoolean("direct_tested",false))){auto.setChecked(false);toast("ابتدا اتصال را تست کنید");return;}
+            SharedPreferences.Editor edit=prefs.edit().putBoolean("direct_auto",on);
+            if(on)edit.putLong("direct_since",System.currentTimeMillis());
+            edit.commit();
+            if(on)SendJob.schedule(this);
+        });
+        label("پیام‌های قبل از فعال‌سازی ارسال نمی‌شوند. پیام‌های جدید با شناسه ثابت ارسال می‌شوند و فقط پس از پاسخ ثبت سرور، ارسال‌شده محسوب می‌شوند. تأیید خرید و تمدید جداگانه است.",14);
+        button("بازگشت",this::home);
+    }
     private void queue() {
         screen("صف پیام‌ها");button("بازگشت",this::home);button("تازه‌سازی",this::queue);
         try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,body,received,target,status,error FROM queue ORDER BY _id DESC LIMIT 100",null)){
             if(c.getCount()==0)label("هنوز پیام واریزی در صف نیست.",16);
             while(c.moveToNext()) {
                 label(c.getString(0)+" • "+android.text.format.DateFormat.format("yyyy/MM/dd HH:mm",c.getLong(2)),17);
-                String state=c.getString(4);String title=state.equals("sent")?"ارسال به بله تأیید شد":state.equals("pending")?"در صف ارسال":state.equals("sending")?"در حال ارسال":state.equals("uncertain")?"نتیجه نامشخص — بله را بررسی کنید":"ارسال خودکار برای این پیام فعال نبوده";
+                String state=c.getString(4);String title=state.equals("sent")?(DirectRelay.mode(this)?"ثبت در صندوق پنل تأیید شد":"ارسال به بله تأیید شد"):state.equals("rejected")?"پیام توسط پنل رد شد":state.equals("pending")?"در صف ارسال":state.equals("sending")?"در حال ارسال":state.equals("uncertain")?"نتیجه نامشخص — بله را بررسی کنید":"ارسال خودکار برای این پیام فعال نبوده";
                 label(title+" • "+c.getString(3),14);label(c.getString(1),16);if(!c.getString(5).isEmpty())label(c.getString(5),14);
             }
         }

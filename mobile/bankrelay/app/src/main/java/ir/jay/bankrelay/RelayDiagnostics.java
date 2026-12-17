@@ -16,7 +16,7 @@ public final class RelayDiagnostics {
  private static String time(long value){return value<=0?"ثبت نشده":android.text.format.DateFormat.format("yyyy/MM/dd HH:mm:ss",value).toString();}
  private static boolean granted(Context c,String permission){return c.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
  public static String run(Context c){
-  StringBuilder b=new StringBuilder("BankRelay 0.4 — Diagnose\n"+time(System.currentTimeMillis())+"\n\n");
+  StringBuilder b=new StringBuilder((DirectRelay.mode(c)?"BankRelay Direct 0.5":"BankRelay 0.4")+" — Diagnose\n"+time(System.currentTimeMillis())+"\n\n");
   SharedPreferences p=c.getSharedPreferences("settings",0);
   line(b,"۱. مجوزها","دریافت SMS: "+granted(c,Manifest.permission.RECEIVE_SMS)+" | خواندن Inbox: "+granted(c,Manifest.permission.READ_SMS));
   line(b,"۲. وضعیت دریافت","دریافت: "+p.getBoolean("enabled",false)+" | بازیابی: "+p.getBoolean("recovery",false)+
@@ -64,7 +64,7 @@ public final class RelayDiagnostics {
    try(Cursor r=db.getReadableDatabase().rawQuery("SELECT status,COUNT(*) FROM queue GROUP BY status",null)){
     while(r.moveToNext())queue.append(r.getString(0)).append(": ").append(r.getInt(1)).append("\n");
    }
-   line(b,"۵. صف ارسال",queue.length()==0?"صف خالی است؛ هنوز پیام پذیرفته‌شده‌ای ذخیره نشده.":queue+"pending: منتظر ارسال؛ sent: تأیید بله؛ uncertain: نامشخص، خودکار تکرار نمی‌شود؛ awaiting_connection: هنگام دریافت، ارسال آماده نبوده.");
+   line(b,"۵. صف ارسال",queue.length()==0?"صف خالی است؛ هنوز پیام پذیرفته‌شده‌ای ذخیره نشده.":queue+"pending: منتظر ارسال؛ sent: پاسخ ثبت مقصد؛ uncertain: ارسال قبلی نامشخص؛ awaiting_connection: هنگام دریافت، ارسال آماده نبوده.");
   }catch(Exception e){line(b,"پایگاه داده محلی","خطا: "+e.getClass().getSimpleName());}
   line(b,"آخرین بررسی بازیابی",time(p.getLong("last_recovery",0))+"\n"+p.getString("last_recovery_result","گزارشی ذخیره نشده؛ بررسی دستی صندوق را اجرا کنید."));
   try{
@@ -82,6 +82,12 @@ public final class RelayDiagnostics {
    line(b,"۷. شبکه","شبکه فعال: "+(n!=null)+" | اینترنت تأییدشده اندروید: "+(n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))+
     " | VPN: "+(n!=null&&n.hasTransport(NetworkCapabilities.TRANSPORT_VPN)));
   }catch(Exception e){line(b,"۷. شبکه","قابل بررسی نیست: "+e.getClass().getSimpleName());}
+  if(DirectRelay.mode(c)){
+   line(b,"۸. آمادگی ارسال مستقیم","کلید ذخیره شده: "+DirectRelay.paired(c)+" | ارسال خودکار: "+p.getBoolean("direct_auto",false)+" | تست اتصال: "+p.getBoolean("direct_tested",false));
+   line(b,"۹. اتصال پنل","آخرین تماس: "+time(p.getLong("direct_last_contact",0))+"\nآخرین تست: "+time(p.getLong("direct_last_test",0))+"\nآخرین خطا: "+p.getString("direct_error","—"));
+   line(b,"۱۰. تحویل نهایی","وضعیت sent به معنی دریافت پاسخ ثبت صندوق است. تأیید پرداخت از این برنامه انجام نمی‌شود. تست ارتباط از بخش اتصال مستقیم اجرا می‌شود.");
+   return b.toString();
+  }
   line(b,"۸. آمادگی ارسال","ارسال خودکار: "+p.getBoolean("auto",false)+" | تست ارسال قبلی: "+p.getBoolean("tested",false)+
    "\nپیام آزمایشی، تحویل پیامک بانکی یا تأیید پرداخت را ثابت نمی‌کند.");
   try{
