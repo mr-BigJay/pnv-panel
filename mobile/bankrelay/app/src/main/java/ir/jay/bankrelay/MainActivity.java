@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private void home() {
         screen("پیام‌رسان واریز");
-        label(DirectRelay.mode(this)?"نسخه ۰٫۶ Direct — ارسال مستقیم به پنل\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
+        label(DirectRelay.mode(this)?"نسخه ۰٫۷ Direct — ارسال مستقیم به پنل\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
         Switch active = new Switch(this); active.setText("دریافت پیامک بانک‌های ثبت‌شده");
         active.setChecked(prefs.getBoolean("enabled",false)); page.addView(active);
         active.setOnCheckedChangeListener((v,on) -> {
@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
             edit.commit();
             if(on)SendJob.schedule(this);
         });
-        label("پیام‌های قبل از فعال‌سازی ارسال نمی‌شوند. پیام‌های جدید با شناسه ثابت ارسال می‌شوند و فقط پس از پاسخ ثبت سرور، ارسال‌شده محسوب می‌شوند. تأیید خرید و تمدید جداگانه است.",14);
+        label("پیام‌های قبل از فعال‌سازی ارسال نمی‌شوند. پیام‌های جدید با شناسه ثابت ارسال می‌شوند و فقط پس از پاسخ ثبت سرور، ارسال‌شده محسوب می‌شوند. پردازش خرید و تمدید تابع تنظیمات مالی داشبورد است.",14);
         button("بازگشت",this::home);
     }
     private void queue() {
