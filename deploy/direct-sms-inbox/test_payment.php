@@ -175,4 +175,66 @@ check($feed['items'][0]['result']==='already_confirmed','recovered prior failure
 $m['verified_manual']=false;$m['execution']=dsPayResult('order_binding_failed');$feedData['inbox']=[$m];
 $feed=dsPayBuildVerifiedFeed($feedData,$snapshot,$now,$p,$rows,$read,$txn,86400);
 check($feed['items'][0]['result']==='order_binding_failed','unverified manual review is not upgraded to payment confirmation');
+// V0.8 multi-bank profiles. Fixtures are synthetic, not real bank formats or transactions.
+$bankState=dsInitial();$bankKey=dsPair($bankState,$at-120);
+dsPaySavePolicy($bankState,$account,$card,true,true,$at-100);
+$legacyBefore=dsPayPolicy($bankState);
+$bankAccount='987654321012';$bankCard='1111222233339999';$bankSender='BANKTEST';
+$bankBody=str_replace([$account,'1,494,310','38,795,209'],[$bankAccount,'1,234,560','10,234,560'],$body);
+$bankId=dsPaySaveBank($bankState,'','Example bank',$bankSender,$bankAccount,$bankCard,'review',false,false,'',$at-100);
+check(dsPayPolicy($bankState)===$legacyBefore&&count(dsPayProfiles($bankState))===2,'additional bank preserves original PostBank policy');
+check(dsPaySelectProfile(dsPayProfiles($bankState),$bankBody,$bankSender)['result']==='review','new bank review mode never resolves a financial profile');
+$bankEvent=['type'=>'sms','event_id'=>str_repeat('d',64),'sender'=>$bankSender,'received_at'=>$at+20,'body'=>$bankBody];
+check(dsAccept($bankState,$bankKey,$bankEvent,$at+21)[1]['status']==='received'&&$bankState['messages'][0]['sender']==='BANKTEST','registered additional sender accepted and stored');
+$unknown=$bankEvent;$unknown['event_id']=str_repeat('e',64);$unknown['sender']='UNKNOWNBANK';
+check(dsAccept($bankState,$bankKey,$unknown,$at+22)[0]===422,'unregistered sender rejected');
+$otp=$bankEvent;$otp['event_id']=str_repeat('f',64);$otp['body']='رمز ورود 1234';
+check(dsAccept($bankState,$bankKey,$otp,$at+22)[0]===422,'additional bank OTP rejected');
+$throws=function(callable $fn,string $code):bool{try{$fn();return false;}catch(InvalidArgumentException $e){return $e->getMessage()===$code;}};
+check($throws(fn()=>dsPaySaveBank($bankState,$bankId,'Example',$bankSender,$bankAccount,$bankCard,'review',false,true,'',$at-100),'review_only_bank'),'review-only profile cannot enable auto approval');
+check($throws(fn()=>dsPaySaveBank($bankState,$bankId,'Example',$bankSender,$bankAccount,$bankCard,'structured',true,true,'invalid',$at-100),'sample_not_compatible'),'unsupported sample cannot activate financial processing');
+check($throws(fn()=>dsPaySaveBank($bankState,'','Duplicate','OTHERBANK',$account,'1234567890123456','review',false,false,'',$at),'duplicate_bank_destination'),'duplicate destination account rejected');
+check($throws(fn()=>dsPaySaveBank($bankState,'','Duplicate','OTHERBANK','123456789999',$card,'review',false,false,'',$at),'duplicate_bank_destination'),'duplicate destination card rejected');
+dsPaySaveBank($bankState,$bankId,'Example bank',$bankSender,$bankAccount,$bankCard,'structured',true,true,$bankBody,$at-100);
+$allBanks=dsPayProfiles($bankState);
+$sel=dsPaySelectProfile($allBanks,$bankBody,$bankSender);
+check($sel['policy']['id']===$bankId&&$sel['notice']['amount']===1234560,'compatible sample enables its own bank account and amount');
+check(dsPaySelectProfile($allBanks,$bankBody,'POSTBANK')['result']==='bank_format_or_account','wrong sender cannot use another bank account');
+check(dsPaySelectProfile($allBanks,$bankBody,null)['policy']['id']===$bankId,'manual notice selects unique destination');
+check(dsPaySelectProfile($allBanks,$body,'POSTBANK')['notice']['key']===$n['key'],'legacy canonical dedup key unchanged');
+$maskedBody=str_replace('به حساب: '.$bankAccount,'به کارت: 9999',$bankBody);
+check(dsPaySelectProfile($allBanks,$maskedBody,$bankSender)['notice']['key']===$sel['notice']['key'],'new bank account and masked card share canonical transaction key');
+$collisionId=dsPaySaveBank($bankState,'','Collision','COLLISION','555566667777','2222333344449999','review',false,false,'',$at-100);
+check(dsPaySelectProfile(dsPayProfiles($bankState),$maskedBody,null)['result']==='ambiguous_payment','manual masked destination collision is blocked even with review-only profile');
+check(dsPaySelectProfile(dsPayProfiles($bankState),$maskedBody,$bankSender)['policy']['id']===$bankId,'exact sender disambiguates different bank masked destinations');
+unset($bankState['bank_profiles'][$collisionId]);
+$bankOrder=$o;$bankOrder['id']='newbank-order';$bankOrder['code']=4560;$bankOrder['amount']=1234560;$bankOrder['card']=$bankCard;
+$bankRow=$row;$bankRow[3]='AUTO-4560';$bankRow[12]=1234560;$bankRow[13]=4560;
+$bankOrders=[$bankOrder];$bankRows=[$bankRow];$bankCalls=0;
+$bankRuntime=[
+ 'state'=>function(callable $fn,bool $write=true)use(&$bankState){return $fn($bankState);},
+ 'lock'=>fn(callable $fn)=>$fn(),
+ 'orders'=>function()use(&$bankOrders){return ['available'=>true,'orders'=>$bankOrders];},
+ 'grace'=>fn()=>86400,
+ 'rows'=>function()use(&$bankRows){return $bankRows;},
+ 'approve'=>function(string $id,array $meta)use(&$bankOrders,&$bankCalls,$now){
+    $bankCalls++;
+    foreach($bankOrders as &$item)if($item['id']===$id){$item['status']='paid';$item['paid_at']=$now;$item['matched_text']=$meta['text'];}unset($item);
+    return ['ok'=>true];
+ }
+];
+$wrongSender=$bankEvent;$wrongSender['sender']='POSTBANK';
+check(dsPayExecute($bankKey,$wrongSender,$now,$bankRuntime)['result']==='bank_format_or_account'&&$bankCalls===0,'wrong sender cannot invoke approval engine');
+$bankState['bank_profiles'][$bankId]['auto']=false;
+check(dsPayExecute($bankKey,$bankEvent,$now,$bankRuntime)['result']==='payment_disabled'&&$bankCalls===0,'per-bank auto switch enforced independently');
+$bankState['bank_profiles'][$bankId]['auto']=true;
+$bankState['bank_profiles'][$bankId]['enabled_at']=$at+1;
+check(dsPayExecute($bankKey,$bankEvent,$now,$bankRuntime)['result']==='payment_outside_window'&&$bankCalls===0,'new bank cannot replay notice predating activation');
+$bankState['bank_profiles'][$bankId]['enabled_at']=$at-100;
+check(dsPayExecute($bankKey,$bankEvent,$now,$bankRuntime)['result']==='confirmed'&&$bankCalls===1,'new bank exact destination invokes existing engine once');
+$manualBank=['type'=>'manual_verified','event_id'=>str_repeat('c',64),'body'=>$maskedBody,'bank_verified'=>true];
+check(dsPayExecute($bankKey,$manualBank,$now,$bankRuntime)['result']==='already_confirmed'&&$bankCalls===1,'new bank manual and automatic modes share duplicate protection');
+$bankFeedData=['view'=>'messages','page'=>1,'since'=>$at-300,'inbox'=>$bankState['messages']];
+$bankFeed=dsPayBuildVerifiedFeed($bankFeedData,['available'=>true,'orders'=>$bankOrders],$now,dsPayPolicy($bankState),[],fn()=>null,$txn,86400,dsPayProfiles($bankState));
+check($bankFeed['items'][0]['result']==='already_confirmed'&&$bankFeed['items'][0]['order']['id']==='newbank-order','multi-bank feed resolves status with correct destination profile');
 echo "ALL DIRECT PAYMENT TESTS PASSED\n";
