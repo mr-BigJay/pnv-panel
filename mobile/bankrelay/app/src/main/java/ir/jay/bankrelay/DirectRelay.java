@@ -74,7 +74,15 @@ public final class DirectRelay {
                     settings(c).edit().putBoolean("direct_tested",false).putString("direct_error",msg).apply();
                     throw new Failure(code,msg);
                 }
-                if(code==422)throw new Failure(code,"پیام رد شد؛ متن کامل واریز یا زمان پیام را بررسی کنید.");
+                if(code==422){
+                    if("bank_register".equals(body.optString("type"))){
+                        String msg="اطلاعات بانک معتبر نیست؛ چهار مشخصه را بررسی کنید.";
+                        if("bank_destination_conflict".equals(why)||"duplicate_bank_destination".equals(why))msg="شماره حساب یا کارت با بانک ثبت‌شده دیگری تداخل دارد.";
+                        if("bank_limit".equals(why))msg="ظرفیت ثبت بانک در پنل تکمیل شده است.";
+                        throw new Failure(code,msg);
+                    }
+                    throw new Failure(code,"پیام رد شد؛ متن کامل واریز یا زمان پیام را بررسی کنید.");
+                }
                 throw new Failure(code,"پاسخ پنل: HTTP "+code);
             }
             try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -85,6 +93,18 @@ public final class DirectRelay {
                 return reply;
             }
         }finally{h.disconnect();}
+    }
+    public static JSONObject registerBank(Context c,String name,String sender,String account,String card,String id)throws Exception{
+        JSONObject r=request(c,new JSONObject().put("type","bank_register").put("name",name).put("sender",sender).put("account",account).put("card",card).put("bank_id",id));
+        JSONObject b=r.optJSONObject("bank");
+        if(!"bank_registered".equals(r.optString("status"))||b==null||b.optString("id").isEmpty()||!account.equals(b.optString("account"))||!card.equals(b.optString("card"))||!sender.equals(b.optString("sender"))||!b.optBoolean("manual")||!b.optBoolean("auto"))throw new Failure(0,"ثبت بانک در پنل تأیید نشد");
+        return b;
+    }
+    public static org.json.JSONArray listBanks(Context c)throws Exception{
+        JSONObject r=request(c,new JSONObject().put("type","bank_list"));
+        org.json.JSONArray banks=r.optJSONArray("banks");
+        if(!"banks_list".equals(r.optString("status"))||banks==null)throw new Failure(0,"فهرست بانک‌های پنل دریافت نشد");
+        return banks;
     }
     public static void test(Context c)throws Exception{
         JSONObject r=request(c,new JSONObject().put("type","test"));
