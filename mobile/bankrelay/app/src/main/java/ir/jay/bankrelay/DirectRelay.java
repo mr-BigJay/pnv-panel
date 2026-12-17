@@ -55,14 +55,28 @@ public final class DirectRelay {
     }
     private static JSONObject request(Context c,JSONObject body)throws Exception{
         HttpsURLConnection h=(HttpsURLConnection)new URL(ENDPOINT).openConnection();
-        h.setInstanceFollowRedirects(false);h.setConnectTimeout(10000);h.setReadTimeout(15000);
+        h.setInstanceFollowRedirects(false);h.setConnectTimeout(10000);h.setReadTimeout(90000);
         h.setRequestMethod("POST");h.setDoOutput(true);h.setRequestProperty("Content-Type","application/json; charset=utf-8");
         h.setRequestProperty("X-PNV-SMS-Key",key(c));h.setRequestProperty("Cache-Control","no-store");
         try{
             byte[] data=body.toString().getBytes(StandardCharsets.UTF_8);h.setFixedLengthStreamingMode(data.length);
             try(java.io.OutputStream out=h.getOutputStream()){out.write(data);}
             int code=h.getResponseCode();
-            if(code!=200)throw new Failure(code,"پاسخ پنل: HTTP "+code);
+            if(code!=200){
+                String why="";
+                try(InputStream in=h.getErrorStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                    if(in!=null){byte[] b=new byte[512];int n;while((n=in.read(b))!=-1&&out.size()+n<=4096)out.write(b,0,n);why=new JSONObject(out.toString("UTF-8")).optString("error");}
+                }catch(Exception ignored){}
+                if(code==401){
+                    String msg="کلید اتصال رد شد؛ از داشبورد کلید جدید بگیرید و در اتصال مستقیم تست کنید.";
+                    if("connection_key_missing_or_invalid".equals(why))msg="کلید به API نرسید یا قالب آن نامعتبر است؛ کلید و مسیر HTTPS را بررسی کنید.";
+                    else if(!"connection_key_not_paired".equals(why)&&!"unauthorized".equals(why))msg="HTTP 401 از مسیر پنل؛ پاسخ API تأیید نشد. تنظیمات وب‌سرور و کلید بررسی شود.";
+                    settings(c).edit().putBoolean("direct_tested",false).putString("direct_error",msg).apply();
+                    throw new Failure(code,msg);
+                }
+                if(code==422)throw new Failure(code,"پیام رد شد؛ متن کامل واریز یا زمان پیام را بررسی کنید.");
+                throw new Failure(code,"پاسخ پنل: HTTP "+code);
+            }
             try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>131072)throw new Failure(0,"پاسخ نامعتبر پنل");out.write(b,0,n);}
                 JSONObject reply=new JSONObject(out.toString("UTF-8"));
@@ -96,12 +110,32 @@ public final class DirectRelay {
         body=body.trim();
         if(body.isEmpty()||body.getBytes(StandardCharsets.UTF_8).length>6000)throw new Failure(0,"متن واریز خالی یا بیش از حد طولانی است");
         if(!DepositFilter.isDeposit(body,"واریز,بستانکار"))throw new Failure(0,"فقط متن اعلان واریز مجاز است");
-        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(("manual\n"+body).getBytes(StandardCharsets.UTF_8));
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(("manual_verified\n"+body).getBytes(StandardCharsets.UTF_8));
         StringBuilder id=new StringBuilder();for(byte b:digest)id.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-        JSONObject r=request(c,new JSONObject().put("type","manual").put("event_id",id.toString()).put("body",body));
+        JSONObject r=request(c,new JSONObject().put("type","manual_verified").put("bank_verified",true).put("event_id",id.toString()).put("body",body));
         String status=r.optString("status");
         if(!id.toString().equals(r.optString("event_id"))||(!"received".equals(status)&&!"duplicate".equals(status)))throw new Failure(0,"ثبت دستی تأیید نشد");
-        return status;
+        JSONObject execution=r.optJSONObject("execution");
+        if(execution==null)return "review";
+        return execution.optString("result","review");
+    }
+    public static String paymentMessage(String result){
+        switch(result){
+            case "confirmed":return "واریز تأیید شد؛ خرید یا تمدید در پنل انجام شد.";
+            case "already_confirmed":return "این واریز قبلاً تأیید شده است؛ عملیات دوباره انجام نشد.";
+            case "processing":case "previously_received":return "واریز ثبت شده؛ وضعیت عملیات را در پنل بررسی کنید.";
+            case "provision_failed":return "واریز ثبت شد؛ فعال‌سازی اشتراک ناموفق بود. دوباره پرداخت نکنید.";
+            case "payment_disabled":return "پردازش مالی مستقیم در تنظیمات داشبورد فعال نیست.";
+            case "bank_format_or_account":return "فرمت پیامک یا حساب مقصد با تنظیمات پردازش مطابقت ندارد.";
+            case "payment_outside_window":return "تاریخ واقعی واریز خارج از بازه مجاز است.";
+            case "unmatched_payment":return "سفارش باز با مبلغ، کارت و زمان سازگار پیدا نشد.";
+            case "ambiguous_payment":return "تطبیق مبهم است؛ برای جلوگیری از تأیید اشتباه بررسی دستی لازم است.";
+            case "order_binding_failed":return "تطبیق سفارش و رکورد پرداخت معتبر نیست؛ بررسی مدیر لازم است.";
+            case "previous_attempt":return "قبلاً تلاش شده یا نتیجه قطعی نیست؛ عملیات خودکار تکرار نشد.";
+            case "orders_unavailable":return "فهرست سفارش‌ها در دسترس نیست.";
+            case "payment_ledger_full":return "ظرفیت ثبت عملیات پر است؛ مدیر بررسی کند.";
+            default:return "پیام ثبت شد؛ هنوز تأیید مالی انجام نشده است.";
+        }
     }
     public static String failure(Exception e){
         if(e instanceof Failure)return e.getMessage();
