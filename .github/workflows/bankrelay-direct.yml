@@ -24,7 +24,7 @@ jobs:
           for f in *.php; do php -l "$f"; done
           php tests.php
           php test_payment.php
-          bash -n install.sh upgrade-conversation.sh upgrade-payment.sh
+          for script in *.sh; do bash -n "$script"; done
           python3 patch-nav.py ../../admin/admin_nav.php /tmp/admin-nav-staged.php
           php -l /tmp/admin-nav-staged.php
   direct-apk:
