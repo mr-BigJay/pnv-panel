@@ -23,7 +23,8 @@ jobs:
           cd deploy/direct-sms-inbox
           for f in *.php; do php -l "$f"; done
           php tests.php
-          bash -n install.sh upgrade-conversation.sh
+          php test_payment.php
+          bash -n install.sh upgrade-conversation.sh upgrade-payment.sh
           python3 patch-nav.py ../../admin/admin_nav.php /tmp/admin-nav-staged.php
           php -l /tmp/admin-nav-staged.php
   direct-apk:
@@ -50,6 +51,6 @@ jobs:
         run: gradle --no-daemon :app:assembleDirectDebug :app:assembleBaleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: BankRelay-Direct-0.6-debug
+          name: BankRelay-Direct-0.7-debug
           path: mobile/bankrelay/app/build/outputs/apk/direct/debug/*.apk
           if-no-files-found: error

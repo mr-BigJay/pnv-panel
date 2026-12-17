@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-// Direct SMS inbox. It intentionally never invokes the payment approval engine.
+// Direct SMS inbox; opt-in payment execution lives in the separate adapter.
 const PNV_SMS_DIR = '/var/lib/pnv-direct-sms';
 function dsInitial(): array {return ['device'=>null,'last_contact'=>0,'last_test'=>0,'last_sms'=>0,'rate_minute'=>0,'rate_count'=>0,'messages'=>[],'seen'=>[]];}
 function dsState(callable $fn, bool $write=true, string $dir=PNV_SMS_DIR): mixed {
@@ -51,7 +51,7 @@ function dsAmount(string $body): ?int {
     $s=dsNormalize($body);
     $s=preg_replace('/^\s*(?:مانده|موجودی)\s*[:：]?.*$/mu','',$s)??'';
     $values=[];
-    if(preg_match_all('/(?:\+\s*|(?:مبلغ\s*(?:واریز)?|واریز)\s*[:：]?\s*)(\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d,])\s*(ریال|تومان)?/u',$s,$m,PREG_SET_ORDER)){
+    if(preg_match_all('/(?:\+\h*|(?:مبلغ\s*(?:واریز)?|واریز)\s*[:：]?\s*)(\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d,\/])\h*(ریال|تومان)?/u',$s,$m,PREG_SET_ORDER)){
         foreach($m as $row){
             $n=(int)str_replace(',','',$row[1]);$unit=$row[2]??'';
             if($unit==='تومان')$n*=10;
@@ -59,6 +59,9 @@ function dsAmount(string $body): ?int {
             if($unit===''&&!str_starts_with(ltrim($row[0]),'+'))continue;
             if($n>=1000&&$n<=999999999999)$values[$n]=true;
         }
+    }
+    if(preg_match_all('/^[ \t]*(\d{1,3}(?:,\d{3})+|\d{4,12})[ \t]*\+[ \t]*(?:ریال)?[ \t]*$/mu',$s,$suffix)){
+        foreach($suffix[1] as $v){$n=(int)str_replace(',','',$v);if($n>=1000&&$n<=999999999999)$values[$n]=true;}
     }
     return count($values)===1?(int)array_key_first($values):null;
 }
@@ -82,11 +85,12 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
         $s['last_contact']=$now;
         return dsReply(200,['ok'=>true,'status'=>'feed','mode'=>'review_only','view'=>$view,'page'=>$page,'since'=>(int)($s['report_since']??$s['device']['issued_at']),'inbox'=>$s['messages']]);
     }
-    $manual=$type==='manual';
+    $verified=$type==='manual_verified'&&($p['bank_verified']??false)===true;
+    $manual=$type==='manual'||$verified;
     if((!$manual&&$type!=='sms')||!is_string($p['event_id']??null)||preg_match('/^[a-f0-9]{64}$/D',$p['event_id'])!==1||(!$manual&&(!is_int($p['received_at']??null)||!is_string($p['sender']??null)))||!is_string($p['body']??null))return dsReply(400,['ok'=>false,'error'=>'invalid_payload']);
     $sender=$manual?'manual':dsSender($p['sender']);$body=trim($p['body']);$at=$manual?$now:$p['received_at'];$id=$p['event_id'];
     if((!$manual&&$sender!=='postbank')||$body===''||strlen($body)>6000||preg_match('//u',$body)!==1||!dsDeposit($body))return dsReply(422,['ok'=>false,'error'=>'rejected_non_deposit']);
-    $finger=hash('sha256',$manual?"manual\n".$body:$sender."\n".$at."\n".$body);
+    $finger=hash('sha256',$manual?($verified?"manual_verified\n":"manual\n").$body:$sender."\n".$at."\n".$body);
     if(isset($s['seen'][$id])){
         if(!hash_equals($s['seen'][$id]['finger'],$finger))return dsReply(409,['ok'=>false,'error'=>'event_conflict']);
         $s['last_contact']=$now;return dsReply(200,['ok'=>true,'status'=>'duplicate','event_id'=>$id,'mode'=>'review_only']);
@@ -102,7 +106,7 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
 
     if(count($s['seen'])>=20000)return dsReply(503,['ok'=>false,'error'=>'inbox_capacity']);
     $s['seen'][$id]=['finger'=>$finger,'saved_at'=>$now];
-    $s['messages'][]=['id'=>$id,'sender'=>$manual?'MANUAL':'POSTBANK','source'=>$manual?'manual':'sms','received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
+    $s['messages'][]=['id'=>$id,'sender'=>$manual?'MANUAL':'POSTBANK','source'=>$manual?'manual':'sms','verified_manual'=>$verified,'received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
     $s['messages']=array_slice($s['messages'],-1000);
     $s['last_contact']=$now;if(!$manual)$s['last_sms']=$now;
     return dsReply(200,['ok'=>true,'status'=>'received','event_id'=>$id,'mode'=>'review_only']);
@@ -137,6 +141,36 @@ function dsMessageReport(array $m,array $orders,array $inbox,bool $available): a
     $m['source']=$m['source']??'sms';
     $m['result']=$available?'review':'orders_unavailable';
     $m['order']=null;
+    $exec=$m['execution']??null;
+    if(is_array($exec)&&!empty($exec['result'])){
+        $m['result']=$exec['result'];
+        $id=(string)($exec['order']['id']??'');
+        if($id!==''&&$available){
+            foreach($orders as $o)if(is_array($o)&&($o['id']??'')===$id){
+                $m['order']=dsOrderReport($o);
+                // Only trust subsequent order status if the exact bank transaction was attributed.
+                if(in_array($exec['result'],['confirmed','already_confirmed','processing','previously_received','provision_failed'],true)){
+                    $raw=(string)($o['matched_text']??'');
+                    if($raw!==''&&dsEvidenceText($raw)===dsEvidenceText((string)$m['body'])){
+                        $m['result']=match($o['status']??''){
+                            'paid'=>(int)($o['paid_at']??0)>0?($exec['result']==='already_confirmed'?'already_confirmed':'confirmed'):'previous_attempt',
+                            'payment_received_provision_failed'=>'provision_failed',
+                            'processing','payment_received'=>'processing',
+                            default=>'previous_attempt'
+                        };
+                    }elseif(in_array($exec['result'],['confirmed','already_confirmed','processing','previously_received','provision_failed'],true)){
+                        // Cross-format bank evidence was checked by the adapter, but a stale paid snapshot is not enough.
+                        if(($o['status']??'')==='paid'&&(int)($o['paid_at']??0)>0&&in_array($exec['result'],['confirmed','already_confirmed'],true))$m['result']=$exec['result'];
+                        else $m['result']='previous_attempt';
+                    }
+                }
+                return $m;
+            }
+        }
+        if($id!==''&&!$available)$m['result']='orders_unavailable';
+        elseif($id!==''&&$m['order']===null)$m['result']='previous_attempt';
+        return $m;
+    }
     if(!$available||$m['amount']===null)return $m;
     // A same-amount order alone cannot prove that a particular SMS paid that order.
     $e=dsEvidenceText((string)$m['body']);

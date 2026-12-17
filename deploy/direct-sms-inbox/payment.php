@@ -1,0 +1,154 @@
+<?php
+declare(strict_types=1);
+// Only the direct relay calls this adapter. Existing purchase/renewal engine is unchanged.
+function dsPayPolicy(array $s): array{
+    $p=$s['payment_policy']??[];
+    return ['account'=>(string)($p['account']??''),'card'=>(string)($p['card']??''),'manual'=>!empty($p['manual']),'auto'=>!empty($p['auto']),'enabled_at'=>(int)($p['enabled_at']??0)];
+}
+function dsPaySavePolicy(array &$s,string $account,string $card,bool $manual,bool $auto,int $now): void{
+    $account=preg_replace('/[\s-]/u','',dsNormalize($account))??'';
+    $card=preg_replace('/[\s-]/u','',dsNormalize($card))??'';
+    if(($account!==''&&!preg_match('/^\d{6,24}$/D',$account))||($card!==''&&!preg_match('/^\d{16}$/D',$card))||(($manual||$auto)&&($account===''||$card==='')))throw new InvalidArgumentException('invalid_bank_mapping');
+    $old=dsPayPolicy($s);
+    $p=['account'=>$account,'card'=>$card,'manual'=>$manual,'auto'=>$auto,'enabled_at'=>$now];
+    if($old['account']===$account&&$old['card']===$card&&$old['manual']===$manual&&$old['auto']===$auto)$p['enabled_at']=$old['enabled_at'];
+    $s['payment_policy']=$p;
+}
+function dsPayNotice(string $body,array $policy): ?array{
+    if(strlen($body)>499||!dsDeposit($body))return null;
+    $s=preg_replace('/\p{Cf}/u','',dsNormalize($body))??'';
+    $s=str_replace(["\r\n","\r"],"\n",$s);
+    if(preg_match_all('/^[ \t]*واریز[ \t]+به[ \t]+(حساب|کارت)[ \t]*[:：]?[ \t]*([0-9][0-9 -]{2,30})[ \t]*$/mu',$s,$dest,PREG_SET_ORDER)!==1)return null;
+    $number=preg_replace('/[ -]/','',$dest[0][2]);
+    $account=$policy['account'];$card=$policy['card'];
+    if($account===''||$card==='')return null;
+    if($dest[0][1]==='حساب'?$number!==$account:($number!==$card&&$number!==substr($card,-4)))return null;
+    $num='(?:\d{1,3}(?:,\d{3})+|\d{1,12})';
+    if(preg_match_all('/^[ \t]*(?:\+[ \t]*('.$num.')|('.$num.')[ \t]*\+)[ \t]*(?:ریال)?[ \t]*$/mu',$s,$a,PREG_SET_ORDER)!==1)return null;
+    $amount=(int)str_replace(',','',$a[0][1]!==''?$a[0][1]:$a[0][2]);
+    if($amount<1000||$amount>999999999999)return null;
+    if(preg_match_all('/^[ \t]*(1[34]\d{2})\/(\d{1,2})\/(\d{1,2})[ \t]*$/mu',$s,$d,PREG_SET_ORDER)!==1)return null;
+    if(preg_match_all('/^[ \t]*(\d{1,2}):(\d{2})(?::\d{2})?[ \t]*$/mu',$s,$t,PREG_SET_ORDER)!==1)return null;
+    if(preg_match_all('/^[ \t]*(?:مانده|موجودی)[ \t]*[:：]?[ \t]*('.$num.')[ \t]*(?:ریال)?[ \t]*$/mu',$s,$b,PREG_SET_ORDER)!==1)return null;
+    $date=sprintf('%04d/%02d/%02d',(int)$d[0][1],(int)$d[0][2],(int)$d[0][3]);
+    $clock=sprintf('%02d:%02d',(int)$t[0][1],(int)$t[0][2]);
+    if((int)$t[0][1]>23||(int)$t[0][2]>59||!function_exists('pnvParseJalaliDateTime'))return null;
+    $at=pnvParseJalaliDateTime($date.' '.$clock);
+    if($at<=0||pnvFormatJalaliDate($at)!==$date||pnvFormatTehranTime($at)!==$clock)return null;
+    $balance=(int)str_replace(',','',$b[0][1]);
+    // Account/card SMS variants referring to the same deposit share this identity.
+    $key=hash('sha256',implode('|',[$account,$date,$clock,$amount,$balance]));
+    return ['key'=>$key,'amount'=>$amount,'at'=>$at,'date'=>$date,'time'=>$clock,'balance'=>$balance];
+}
+function dsPayOrderCard(array $o): string{return preg_replace('/[\s-]/u','',dsNormalize((string)($o['card']??'')))??'';}
+function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace): array{
+    $eligible=[];$used=[];$ambiguous=false;
+    $at=$n['at'];$amount=$n['amount'];
+    foreach($orders as $o){
+        if(!is_array($o)||empty($o['id'])||dsOrderAmount($o)!==$amount)continue;
+        $status=(string)($o['status']??'');
+        $created=(int)($o['created_at']??0);$expiry=(int)($o['expires_at']??0);
+        if(in_array($status,['paid','payment_received','processing','payment_received_provision_failed'],true)){
+            $old=dsPayNotice((string)($o['matched_text']??''),$p);
+            if($old&&hash_equals($old['key'],$n['key'])){$used[]=$o;continue;}
+            $received=(int)($o['payment_received_at']??0)?: (int)($o['paid_at']??0);
+            // A prior same-amount order without comparable bank evidence is ambiguous, not a new payment.
+            if(!$old&&(($received>0&&abs($received-$at)<=86400)||($created>0&&abs($created-$at)<=86400)))$ambiguous=true;
+            continue;
+        }
+        // Minute precision is conservative: no matching an order created later in the same minute.
+        if(!in_array($status,['waiting','expired'],true)||$created<=0||$created>$at||$expiry<=0||$at>$expiry+$grace||$now>$expiry+$grace)continue;
+        if(dsPayOrderCard($o)!==$p['card'])continue;
+        $eligible[]=$o;
+    }
+    if(count($used)===1&&!$ambiguous)return ['result'=>($used[0]['status']==='paid'?'already_confirmed':'previously_received'),'order'=>$used[0]];
+    if(count($used)>0||$ambiguous||count($eligible)>1)return ['result'=>'ambiguous_payment'];
+    if(count($eligible)!==1)return ['result'=>'unmatched_payment'];
+    return ['result'=>'ready','order'=>$eligible[0]];
+}
+function dsPayCsvMatches(array $o,array $row): bool{
+    $target=($o['type']??'')==='تمدید'?($o['sub']??''):($o['subname']??'');
+    return $target!==''&&in_array($o['type']??'',['خرید','تمدید'],true)
+      &&(string)($row[0]??'')===(string)($o['user']??'')
+      &&(string)($row[1]??'')===(string)$target
+      &&(string)($row[2]??'')===(string)($o['plan']??'')
+      &&(string)($row[3]??'')==='AUTO-'.(string)($o['code']??'')
+      &&(int)($row[8]??0)===(int)($o['created_at']??0)
+      &&(string)($row[9]??'')===(string)$o['type']
+      &&(int)($row[12]??0)===dsOrderAmount($o)
+      &&(int)($row[13]??0)===(int)($o['code']??0)
+      &&in_array(trim((string)($row[6]??'')),['','درحال بررسی','در حال بررسی'],true);
+}
+function dsPayResult(string $result,?array $o=null): array{
+    return ['result'=>$result,'order'=>$o===null?null:dsOrderReport($o),'checked_at'=>time()];
+}
+function dsPayRecord(array &$s,string $id,array $result): void{
+    foreach($s['messages'] as &$m){if(($m['id']??'')===$id){$m['execution']=$result;break;}}unset($m);
+}
+function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null): array{
+    $type=$payload['type']??'';
+    $manual=$type==='manual_verified'&&($payload['bank_verified']??false)===true;
+    $id=(string)($payload['event_id']??'');$body=trim((string)($payload['body']??''));
+    $state=$runtime['state']??'dsState';
+    $p=$state(function(array &$s)use($key){return dsAuth($s,$key)?dsPayPolicy($s):null;},false);
+    if(!$p||(!$manual&&$type!=='sms'))return dsPayResult('review');
+    if($manual?!$p['manual']:!$p['auto'])return dsPayResult('payment_disabled');
+    if($runtime===null){
+        require_once '/var/www/html/instant_pay_lib.php';
+        $runtime=['lock'=>'instantPayWithStoreLock','orders'=>'dsOrderSnapshot','grace'=>'instantPayMatchGraceSeconds','rows'=>'xuiLoadPayments','approve'=>'instantPayMarkPaid'];
+    }
+    $n=dsPayNotice($body,$p);
+    if(!$n)return dsPayResult('bank_format_or_account');
+    if($n['at']<$now-86400||$n['at']>$now||(!$manual&&$n['at']<$p['enabled_at']))return dsPayResult('payment_outside_window');
+    // Persist a claim before entering the existing financial engine. No uncertain retry.
+    // The existing store lock serializes direct calls with the legacy Instant Pay engine.
+    $result=$runtime['lock'](function()use($key,$p,$n,$id,$body,$manual,$now,$state,$runtime){
+        $orders=$runtime['orders']();
+        if(!$orders['available'])return dsPayResult('orders_unavailable');
+        $decision=dsPayDecision($orders['orders'],$p,$n,$now,$runtime['grace']());
+        if($decision['result']!=='ready')return dsPayResult($decision['result'],$decision['order']??null);
+        $o=$decision['order'];$idx=(int)($o['csv_index']??-1);
+        $rows=$runtime['rows']();
+        if($idx<0||!isset($rows[$idx])||!dsPayCsvMatches($o,$rows[$idx]))return dsPayResult('order_binding_failed');
+        $matches=0;foreach($rows as $row)if(is_array($row)&&dsPayCsvMatches($o,$row))$matches++;
+        if($matches!==1)return dsPayResult('order_binding_failed');
+        $claim=$state(function(array &$s)use($key,$p,$n,$id,$manual,$o){
+            if(!dsAuth($s,$key)||dsPayPolicy($s)!==$p)return 'payment_disabled';
+            if(isset($s['payment_claims'][$n['key']]))return 'previous_attempt';
+            foreach($s['payment_claims']??[] as $old)if(($old['order_id']??'')===$o['id'])return 'previous_attempt';
+            if(count($s['payment_claims']??[])>=20000)return 'payment_ledger_full';
+            $s['payment_claims'][$n['key']]=['order_id'=>$o['id'],'event_id'=>$id,'claimed_at'=>time(),'source'=>$manual?'manual':'sms'];
+            dsPayRecord($s,$id,dsPayResult('processing',$o));
+            return 'claimed';
+        });
+        if($claim!=='claimed')return dsPayResult($claim);
+        try{
+            $runtime['approve']((string)$o['id'],['amount'=>$n['amount'],'text'=>$body,'date'=>$n['date'],'time'=>$n['time']]);
+        }catch(Throwable $e){error_log('direct payment execution: engine outcome uncertain');}
+        // Never trust a generic success flag; read back the actual persisted order.
+        $after=$runtime['orders']();
+        if($after['available'])foreach($after['orders'] as $updated){
+            if(!is_array($updated)||($updated['id']??'')!==$o['id'])continue;
+            $evidence=dsPayNotice((string)($updated['matched_text']??''),$p);
+            if(!$evidence||!hash_equals($evidence['key'],$n['key']))return dsPayResult('previous_attempt');
+            return dsPayResult(match($updated['status']??''){
+                'paid'=>(int)($updated['paid_at']??0)>0?'confirmed':'previous_attempt',
+                'payment_received_provision_failed'=>'provision_failed',
+                'processing','payment_received'=>'processing',
+                default=>'previous_attempt'
+            },$updated);
+        }
+        return dsPayResult('previous_attempt');
+    });
+    if(!is_array($result)||!isset($result['result']))return dsPayResult('previous_attempt');
+    return $result;
+}
+function dsPayDispatch(string $key,array $p,int $code,array $reply): array{
+    if($code!==200||!in_array($p['type']??'',['sms','manual_verified'],true)||!in_array($reply['status']??'',['received','duplicate'],true))return $reply;
+    try{
+        $execution=dsPayExecute($key,$p,time());
+        dsState(function(array &$s)use($key,$p,$execution){if(dsAuth($s,$key))dsPayRecord($s,(string)$p['event_id'],$execution);});
+        $reply['execution']=$execution;
+    }catch(Throwable $e){error_log('direct payment execution: review required');$reply['execution']=dsPayResult('previous_attempt');}
+    return $reply;
+}

@@ -11,8 +11,9 @@ NAV=$ROOT/admin/admin_nav.php
 for f in "$OPT" "$STATE" "$ROOT/admin/sms-inbox.php" "$ROOT/bigjay_controller/sms-inbox.php" "$ROOT/sms-direct-ingest.php"; do
  [[ ! -e $f && ! -L $f ]] || { echo "STOP: existing path $f; do not overwrite"; exit 1; }
 done
-for f in inbox.php sms-direct-ingest.php admin-sms-inbox.php controller-sms-inbox.php tests.php; do php -l "$f"; done
+for f in inbox.php sms-direct-ingest.php admin-sms-inbox.php controller-sms-inbox.php payment.php tests.php test_payment.php; do php -l "$f"; done
 php tests.php
+php test_payment.php
 B=$(mktemp -d /root/pnv-direct-sms-backup.XXXXXX)
 cp -a "$NAV" "$B/admin_nav.php"
 python3 patch-nav.py "$NAV" "$B/admin_nav.staged.php"
@@ -31,6 +32,7 @@ rollback(){ rc=$?;trap - ERR;set +e;echo "INSTALL FAILED; restoring navigation f
 trap rollback ERR
 install -d -o root -g root -m 0755 "$OPT"
 install -o root -g root -m 0644 inbox.php "$OPT/inbox.php"
+install -o root -g root -m 0644 payment.php "$OPT/payment.php"
 install -d -o www-data -g www-data -m 0700 "$STATE"
 php -r "require '$OPT/inbox.php';echo json_encode(dsInitial(),JSON_THROW_ON_ERROR);" > "$B/state.initial.json"
 install -o www-data -g www-data -m 0600 "$B/state.initial.json" "$STATE/state.json"
@@ -44,4 +46,4 @@ sha256sum -c "$B/protected.sha256"
 trap - ERR
 printf '\nDIRECT SMS INBOX INSTALL COMPLETE\nBackup: %s\n' "$B"
 echo 'No Bale or payment service restarted. Open /bigjay_controller/sms-inbox.php and pair the Direct app.'
-echo 'Review-only: receiving SMS never approves payments.'
+echo 'Payment execution is disabled by default; configure mapping and opt in via dashboard.'
