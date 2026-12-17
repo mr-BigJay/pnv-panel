@@ -6,14 +6,16 @@ function dsInitial(): array {return ['device'=>null,'last_contact'=>0,'last_test
 function dsState(callable $fn, bool $write=true, string $dir=PNV_SMS_DIR): mixed {
     $lock=fopen($dir.'/state.lock','c');
     if(!$lock)throw new RuntimeException('storage_unavailable');
+    @chmod($dir.'/state.lock',0600);
     try{
         if(!flock($lock,$write?LOCK_EX:LOCK_SH))throw new RuntimeException('lock_failed');
         $path=$dir.'/state.json';
         $raw=file_get_contents($path);
         $s=json_decode($raw===false?'':$raw,true);
         if(!is_array($s)||!is_array($s['messages']??null)||!is_array($s['seen']??null))throw new RuntimeException('storage_corrupt');
+        $before=$s;
         $result=$fn($s);
-        if($write){
+        if($write&&$before!==$s){
             $tmp=tempnam($dir,'.sms-');
             if($tmp===false)throw new RuntimeException('storage_unavailable');
             try{
@@ -65,6 +67,8 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
     $minute=intdiv($now,60);
     if($s['rate_minute']!==$minute){$s['rate_minute']=$minute;$s['rate_count']=0;}
     if(++$s['rate_count']>120)return dsReply(429,['ok'=>false,'error'=>'rate_limit']);
+    $s['messages']=array_values(array_filter($s['messages'],fn($m)=>(int)$m['saved_at']>=$now-30*86400));
+    $s['seen']=array_filter($s['seen'],fn($m)=>(int)$m['saved_at']>=$now-30*86400);
     $type=$p['type']??'';
     if($type==='test'||$type==='heartbeat'){
         $s['last_contact']=$now;
@@ -87,8 +91,7 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
         }
     }
     // Keep a bounded, private inbox and a longer duplicate history; no money movement in this module.
-    $s['messages']=array_values(array_filter($s['messages'],fn($m)=>(int)$m['saved_at']>=$now-30*86400));
-    $s['seen']=array_filter($s['seen'],fn($m)=>(int)$m['saved_at']>=$now-30*86400);
+
     if(count($s['seen'])>=20000)return dsReply(503,['ok'=>false,'error'=>'inbox_capacity']);
     $s['seen'][$id]=['finger'=>$finger,'saved_at'=>$now];
     $s['messages'][]=['id'=>$id,'sender'=>'POSTBANK','received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
