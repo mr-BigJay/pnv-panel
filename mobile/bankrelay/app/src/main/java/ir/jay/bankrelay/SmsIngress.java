@@ -11,7 +11,7 @@ public final class SmsIngress {
     while(rows.moveToNext()){
      String r=SmsRules.reason(from,rows.getString(1),sub,rows.getInt(2),body,rows.getString(3));
      if(r.isEmpty()){
-      boolean added=db.enqueue(rows.getString(0),DepositFilter.sender(from),body,time,sub,p.getString("target","@Jay24x7Pusbank_bot"));
+      boolean added=db.enqueue(rows.getString(0),DepositFilter.sender(from),body,time,sub,DirectRelay.mode(c)?DirectRelay.TARGET:p.getString("target","@Jay24x7Pusbank_bot"));
       reason=added?"واریز وارد صف شد":"تکراری؛ قبلاً ثبت شده";
       db.diagnostic(from,source+" • سیم "+sub+" • "+reason);
       if(added)SendJob.schedule(c);
