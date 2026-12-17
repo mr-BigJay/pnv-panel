@@ -293,4 +293,55 @@ check($restarted['auto']&&$restarted['enabled_at']===$now+60,'explicit save reac
 check(dsPayExecute($syncKey,$labelEvent,$now+60,$syncRuntime)['result']==='payment_outside_window'&&$syncCalls===1,'reactivation does not replay old notices');
 $legacySync=dsPayRegisterBank($syncState,'Post Bank','POSTBANK',$account,$card,$now+60);
 check($legacySync['id']==='postbank'&&$legacySync['enabled_at']===$legacySnapshot['enabled_at']&&count(dsPayRegisteredBanks($syncState))===2,'existing PostBank imports without duplicate profile or activation reset');
+// Refah: synthetic account/card with the supplied bank format and example amounts.
+$refState=dsInitial();$refAt=pnvParseJalaliDateTime('1405/09/26 16:23');$refNow=$refAt+300;
+$refKey=dsPair($refState,$refAt-300);$refAccount='123456789';$refCard='1111222233334444';
+$refBank=dsPayRegisterBank($refState,'بانک رفاه','REFAH',$refAccount,$refCard,$refAt-200);
+$refBody="بانک رفاه\nحساب$refAccount\nکارت1,498,340+\nمانده238,415,545\n09/26-16:23";
+$refNotice=dsPayNotice($refBody,$refBank,$refNow);
+check(dsDeposit($refBody)&&dsAmount($refBody)===1498340&&$refNotice!==null&&$refNotice['amount']===1498340&&$refNotice['balance']===238415545&&$refNotice['date']==='1405/09/26'&&$refNotice['at']===$refAt&&$refNotice['latest_at']===$refAt+59,'Refah credit extracts amount, account, balance and Jalali date');
+$largeRef="بانک رفاه\nحساب$refAccount\nکارت50,000,000+\nمانده223,955,607\n09/26-11:02";
+check(dsAmount($largeRef)===50000000&&dsPayNotice($largeRef,$refBank,$refNow)['amount']===50000000,'Refah large credit sample');
+$debit=str_replace('1,498,340+','1,498,340-',$refBody);
+check(!dsDeposit($debit)&&dsAmount($debit)===null&&dsPayNotice($debit,$refBank,$refNow)===null,'Refah debit never classified as deposit');
+check(!dsDeposit($refBody."\nرمز ورود 1234")&&!dsDeposit($refBody."\nکارت5,000+"),'Refah OTP or conflicting credit line rejected');
+check(dsPayNotice(str_replace($refAccount,'987654321',$refBody),$refBank,$refNow)===null,'Refah foreign account rejected');
+check(dsPayNotice($refBody,$refBank,$refAt-1)===null&&dsPayNotice($refBody,$refBank,$refAt+86401)===null,'Refah future or stale date rejected');
+check(dsPayNotice($refBody,$refBank,null)===null,'yearless evidence requires reference timestamp');
+check(dsPayNotice(str_replace('09/26','09/31',$refBody),$refBank,$refNow)===null,'invalid Jalali day rejected');
+$boundary=pnvParseJalaliDateTime('1405/01/01 00:01');
+$lastDate=pnvFormatJalaliDate($boundary-120);
+$boundaryBody=str_replace('09/26-16:23',substr($lastDate,5).'-23:59',$refBody);
+check(dsPayNotice($boundaryBody,$refBank,$boundary)['date']===$lastDate,'Refah Nowruz date resolves to previous Jalali year');
+$canonical=dsPayNotice("واریز به حساب: $refAccount\n1,498,340+\n1405/09/26\n16:23\nمانده: 238,415,545 ریال",$refBank);
+check($canonical['key']===$refNotice['key'],'Refah shares canonical identity with equivalent explicit-date credit');
+$refEvent=['type'=>'sms','event_id'=>str_repeat('a',64),'sender'=>'REFAH','received_at'=>$refAt+20,'body'=>$refBody];
+check(dsAccept($refState,$refKey,$refEvent,$refAt+21)[0]===200&&$refState['messages'][0]['amount']===1498340,'authenticated Refah sender accepted and amount displayed');
+$badRef=$refEvent;$badRef['sender']='UNKNOWN';check(dsAccept($refState,$refKey,$badRef,$refAt+21)[0]===422,'unknown Refah sender rejected');
+$badRef=$refEvent;$badRef['body']=$debit;$badRef['event_id']=str_repeat('b',64);check(dsAccept($refState,$refKey,$badRef,$refAt+21)[0]===422,'Refah debit rejected at inbox');
+$refOrder=$o;$refOrder['id']='refah-order';$refOrder['code']=8340;$refOrder['amount']=1498340;$refOrder['card']=$refCard;$refOrder['created_at']=$refAt-60;$refOrder['expires_at']=$refAt+1800;
+$refRow=$row;$refRow[3]='AUTO-8340';$refRow[8]=$refAt-60;$refRow[12]=1498340;$refRow[13]=8340;
+$refOrders=[$refOrder];$refRows=[$refRow];$refCalls=0;
+$refRuntime=[
+ 'state'=>function(callable $fn,bool $write=true)use(&$refState){return $fn($refState);},
+ 'lock'=>fn(callable $fn)=>$fn(),
+ 'orders'=>function()use(&$refOrders){return ['available'=>true,'orders'=>$refOrders];},
+ 'grace'=>fn()=>86400,
+ 'rows'=>function()use(&$refRows){return $refRows;},
+ 'approve'=>function(string $id,array $meta)use(&$refOrders,&$refCalls,$refNow){
+    $refCalls++;
+    foreach($refOrders as &$item)if($item['id']===$id){$item['status']='paid';$item['paid_at']=$refNow;$item['matched_text']=$meta['text'];}unset($item);
+    return ['ok'=>true];
+ }
+];
+check(dsPayExecute($refKey,$refEvent,$refNow,$refRuntime)['result']==='confirmed'&&$refCalls===1,'Refah exact order approved once via existing engine');
+$refManual=['type'=>'manual_verified','bank_verified'=>true,'event_id'=>str_repeat('c',64),'body'=>$refBody];
+check(dsPayExecute($refKey,$refManual,$refNow,$refRuntime)['result']==='already_confirmed'&&$refCalls===1,'manual and automatic Refah notices deduplicate');
+$nextYear=pnvParseJalaliDateTime('1406/09/26 16:28');
+$nextNotice=dsPayNotice($refBody,$refBank,$nextYear);
+check($nextNotice['key']!==$refNotice['key']&&$nextNotice['refah_fingerprint']===$refNotice['refah_fingerprint'],'yearless replay identity persists across years');
+$nextOrder=$refOrder;$nextOrder['id']='next-year-order';$nextOrder['created_at']=$nextNotice['at']-60;$nextOrder['expires_at']=$nextNotice['at']+1800;
+check(dsPayDecision([$refOrders[0],$nextOrder],$refBank,$nextNotice,$nextYear,86400)['result']==='ambiguous_payment','identical historical Refah notice cannot approve next-year order');
+$refOrders=[$nextOrder];$refRows[0][8]=$nextOrder['created_at'];
+check(dsPayExecute($refKey,$refManual,$nextYear,$refRuntime)['result']==='previous_attempt'&&$refCalls===1,'durable claim prevents replay even after order history removal');
 echo "ALL DIRECT PAYMENT TESTS PASSED\n";
