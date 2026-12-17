@@ -113,7 +113,10 @@ public final class DepositConversationActivity extends Activity {
             String result=m.optString("result");String title;int color=WARN;
             switch(result){
                 case "confirmed":title="✓ واریز تأیید شد — خرید یا تمدید انجام شد";color=GREEN;break;
-                case "already_confirmed":title="✓ قبلاً تأیید شده؛ عملیات تکرار نشد";color=GREEN;break;
+                case "already_confirmed":
+                    JSONObject priorOrder=m.optJSONObject("order");
+                    title=priorOrder!=null&&"تمدید".equals(priorOrder.optString("type"))?"✓ این سفارش قبلاً تمدید شده است؛ عملیات تکرار نشد":"✓ این سفارش قبلاً تأیید شده؛ عملیات تکرار نشد";
+                    color=GREEN;break;
                 case "previously_received":title="واریز قبلاً ثبت شده؛ وضعیت اشتراک را بررسی کنید";break;
                 case "payment_disabled":case "bank_format_or_account":case "payment_outside_window":case "unmatched_payment":case "ambiguous_payment":case "order_binding_failed":case "previous_attempt":case "payment_ledger_full":title=DirectRelay.paymentMessage(result);break;
                 case "processing":title="واریز ثبت شده؛ عملیات اشتراک در حال انجام";break;
@@ -124,7 +127,10 @@ public final class DepositConversationActivity extends Activity {
                 case "orders_unavailable":title="وضعیت سفارش قابل بررسی نیست";break;
                 default:title="پیام دریافت شد؛ نیازمند بررسی";
             }
-            reply.addView(text(title,14,color));orderCard(reply,m.optJSONObject("order"));
+            reply.addView(text(title,14,color));
+            JSONObject execution=m.optJSONObject("execution");
+            if("already_confirmed".equals(result)&&execution!=null&&"verified_panel_renewal".equals(execution.optString("confirmation_basis")))reply.addView(text("موفقیت تمدید در پنل احراز شد؛ پیامک به‌عنوان مدرک این پرداخت ثبت نشده است.",12,MUTED));
+            orderCard(reply,m.optJSONObject("order"));
         }
         status.setText("آخرین دریافت از پنل: "+time(r.optLong("server_time"))+" • "+r.optInt("total")+" مورد");status.setTextColor(available?GREEN:WARN);
         scroll.post(()->scroll.scrollTo(0,reset?0:position));

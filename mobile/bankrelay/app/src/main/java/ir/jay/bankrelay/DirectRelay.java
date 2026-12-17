@@ -122,7 +122,7 @@ public final class DirectRelay {
     public static String paymentMessage(String result){
         switch(result){
             case "confirmed":return "واریز تأیید شد؛ خرید یا تمدید در پنل انجام شد.";
-            case "already_confirmed":return "این واریز قبلاً تأیید شده است؛ عملیات دوباره انجام نشد.";
+            case "already_confirmed":return "این سفارش قبلاً تأیید شده است؛ عملیات دوباره انجام نشد.";
             case "processing":case "previously_received":return "واریز ثبت شده؛ وضعیت عملیات را در پنل بررسی کنید.";
             case "provision_failed":return "واریز ثبت شد؛ فعال‌سازی اشتراک ناموفق بود. دوباره پرداخت نکنید.";
             case "payment_disabled":return "پردازش مالی مستقیم در تنظیمات داشبورد فعال نیست.";
