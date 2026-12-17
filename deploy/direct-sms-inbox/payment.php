@@ -44,7 +44,7 @@ function dsPaySaveBank(array &$s,string $id,string $name,string $sender,string $
     $changed=!is_array($old);
     foreach(['sender','account','card','format','manual','auto'] as $k)if(($old[$k]??null)!==$p[$k])$changed=true;
     if(!$changed)$p['enabled_at']=(int)$old['enabled_at'];
-    if(!$simple&&($manual||$auto)&&$changed&&dsPayNotice(trim($sample),$p)===null)throw new InvalidArgumentException('sample_not_compatible');
+    if(!$simple&&($manual||$auto)&&$changed&&dsPayNotice(trim($sample),$p,$now)===null)throw new InvalidArgumentException('sample_not_compatible');
     $s['bank_profiles'][$id]=$p;
     return $id;
 }
@@ -91,12 +91,12 @@ function dsPayRegisteredBanks(array $s): array{
 }
 // Sender restricts automatic messages. Manual notices must identify exactly one configured destination.
 // Review-only profiles never execute financial operations; no guessed parser or fallback amount.
-function dsPaySelectProfile(array $profiles,string $body,?string $sender): array{
+function dsPaySelectProfile(array $profiles,string $body,?string $sender,?int $reference=null): array{
     $matches=[];$review=false;
     foreach($profiles as $p){
         if($sender!==null&&($p['sender']??'')!==dsSender($sender))continue;
         if(($p['format']??'review')==='review'){$review=true;continue;}
-        $n=dsPayNotice($body,$p);
+        $n=dsPayNotice($body,$p,$reference);
         if($n!==null)$matches[]=['policy'=>$p,'notice'=>$n];
     }
     if(count($matches)>1)return ['result'=>'ambiguous_payment'];
@@ -105,14 +105,35 @@ function dsPaySelectProfile(array $profiles,string $body,?string $sender): array
         $m=$matches[0];
         foreach($profiles as $p){
             if(($p['format']??'')!=='review'||($sender!==null&&($p['sender']??'')!==dsSender($sender)))continue;
-            if(dsPayNotice($body,$p)!==null)return ['result'=>'ambiguous_payment'];
+            if(dsPayNotice($body,$p,$reference)!==null)return ['result'=>'ambiguous_payment'];
         }
         return $m;
     }
     return ['result'=>$review?'review':'bank_format_or_account'];
 }
-function dsPayNotice(string $body,array $policy): ?array{
+// Refah omits the year. Resolve only the most recent valid Jalali date within 24h
+// of the receipt/reference, including the Nowruz year boundary. Never guess a future date.
+function dsPayRefahNotice(string $body,array $policy,?int $reference): ?array{
+    $r=dsRefahFields($body);
+    if(!$r||$reference===null||$reference<=0||$policy['account']!==$r['account']||$policy['card']===''||!function_exists('pnvParseJalaliDateTime'))return null;
+    $year=(int)substr(pnvFormatJalaliDate($reference),0,4);
+    $clock=sprintf('%02d:%02d',$r['hour'],$r['minute']);
+    $candidates=[];
+    foreach([$year,$year-1] as $y){
+        $date=sprintf('%04d/%02d/%02d',$y,$r['month'],$r['day']);
+        $at=pnvParseJalaliDateTime($date.' '.$clock);
+        if($at>0&&$at<=$reference&&$at>=$reference-86400&&pnvFormatJalaliDate($at)===$date&&pnvFormatTehranTime($at)===$clock)$candidates[]=[$date,$at];
+    }
+    if(count($candidates)!==1)return null;
+    [$date,$at]=$candidates[0];
+    $key=hash('sha256',implode('|',[$r['account'],$date,$clock,$r['amount'],$r['balance']]));
+    // An identical yearless notice must never be treated as a fresh credit in a later year.
+    $finger=hash('sha256',implode('|',['refah',$r['account'],$r['month'],$r['day'],$clock,$r['amount'],$r['balance']]));
+    return ['key'=>$key,'amount'=>$r['amount'],'at'=>$at,'latest_at'=>$at+59,'date'=>$date,'time'=>$clock,'balance'=>$r['balance'],'refah_fingerprint'=>$finger];
+}
+function dsPayNotice(string $body,array $policy,?int $reference=null): ?array{
     if(strlen($body)>499||!dsDeposit($body))return null;
+    if(dsRefahHeader($body))return dsPayRefahNotice($body,$policy,$reference);
     $s=preg_replace('/\p{Cf}/u','',dsNormalize($body))??'';
     $s=str_replace(["\r\n","\r"],"\n",$s);
     // Explicit destination labels are also used by other banks. Never infer a destination from arbitrary digits.
@@ -168,7 +189,9 @@ function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace,?call
             }
         }
         if(in_array($status,['paid','payment_received','processing','payment_received_provision_failed'],true)){
-            $old=dsPayNotice((string)($o['matched_text']??''),$p);
+            $oldRef=(int)($o['payment_received_at']??0)?:(int)($o['paid_at']??0);
+            $old=dsPayNotice((string)($o['matched_text']??''),$p,$oldRef);
+            if($old&&isset($n['refah_fingerprint'],$old['refah_fingerprint'])&&hash_equals($n['refah_fingerprint'],$old['refah_fingerprint'])&&!hash_equals($n['key'],$old['key'])){$ambiguous=true;continue;}
             if($old&&hash_equals($old['key'],$n['key'])){$used[]=$o;continue;}
             $received=(int)($o['payment_received_at']??0)?: (int)($o['paid_at']??0);
             // A prior same-amount order without comparable bank evidence is ambiguous, not a new payment.
@@ -264,7 +287,9 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     $state=$runtime['state']??'dsState';
     $profiles=$state(function(array &$s)use($key){return dsAuth($s,$key)?dsPayProfiles($s):null;},false);
     if(!$profiles||(!$manual&&$type!=='sms'))return dsPayResult('review');
-    $selected=dsPaySelectProfile($profiles,$body,$manual?null:(string)($payload['sender']??''));
+    if($runtime===null)require_once '/var/www/html/instant_pay_lib.php';
+    $reference=$manual?$now:min($now,(int)($payload['received_at']??$now));
+    $selected=dsPaySelectProfile($profiles,$body,$manual?null:(string)($payload['sender']??''),$reference);
     if(!isset($selected['policy']))return dsPayResult($selected['result']);
     $p=$selected['policy'];$n=$selected['notice'];
     if($manual?!$p['manual']:!$p['auto'])return dsPayResult('payment_disabled');
@@ -275,7 +300,7 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     if($n['at']<$now-86400||$n['at']>$now||(!$manual&&$n['at']<$p['enabled_at']))return dsPayResult('payment_outside_window');
     // Persist a claim before entering the existing financial engine. No uncertain retry.
     // The existing store lock serializes direct calls with the legacy Instant Pay engine.
-    $result=$runtime['lock'](function()use($key,$p,$n,$id,$body,$manual,$now,$state,$runtime){
+    $result=$runtime['lock'](function()use($key,$p,$n,$id,$body,$manual,$now,$state,$runtime,$reference){
         $orders=$runtime['orders']();
         if(!$orders['available'])return dsPayResult('orders_unavailable');
         $rows=$runtime['rows']();
@@ -293,9 +318,10 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
         $claim=$state(function(array &$s)use($key,$p,$n,$id,$manual,$o){
             if(!dsAuth($s,$key)||(dsPayProfiles($s)[$p['id']]??null)!==$p)return 'payment_disabled';
             if(isset($s['payment_claims'][$n['key']]))return 'previous_attempt';
-            foreach($s['payment_claims']??[] as $old)if(($old['order_id']??'')===$o['id'])return 'previous_attempt';
+            foreach($s['payment_claims']??[] as $old)if(($old['order_id']??'')===$o['id']||(isset($n['refah_fingerprint'],$old['refah_fingerprint'])&&hash_equals($n['refah_fingerprint'],$old['refah_fingerprint'])))return 'previous_attempt';
             if(count($s['payment_claims']??[])>=20000)return 'payment_ledger_full';
             $s['payment_claims'][$n['key']]=['order_id'=>$o['id'],'event_id'=>$id,'claimed_at'=>time(),'source'=>$manual?'manual':'sms'];
+            if(isset($n['refah_fingerprint']))$s['payment_claims'][$n['key']]['refah_fingerprint']=$n['refah_fingerprint'];
             dsPayRecord($s,$id,dsPayResult('processing',$o));
             return 'claimed';
         });
@@ -307,7 +333,7 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
         $after=$runtime['orders']();
         if($after['available'])foreach($after['orders'] as $updated){
             if(!is_array($updated)||($updated['id']??'')!==$o['id'])continue;
-            $evidence=dsPayNotice((string)($updated['matched_text']??''),$p);
+            $evidence=dsPayNotice((string)($updated['matched_text']??''),$p,$reference);
             if(!$evidence||!hash_equals($evidence['key'],$n['key']))return dsPayResult('previous_attempt');
             return dsPayResult(match($updated['status']??''){
                 'paid'=>(int)($updated['paid_at']??0)>0?'confirmed':'previous_attempt',
@@ -336,11 +362,12 @@ function dsPayBuildVerifiedFeed(array $data,array $snapshot,int $now,array $poli
     $feed=dsBuildFeed($data,$snapshot,$now);
     foreach($feed['items'] as &$m){
         $messagePolicy=$policy;
+        $reference=(int)($m['received_at']??0);
         if($profiles!==null){
-            $selection=dsPaySelectProfile($profiles,(string)($m['body']??''),($m['source']??'')==='manual'?null:(string)($m['sender']??''));
+            $selection=dsPaySelectProfile($profiles,(string)($m['body']??''),($m['source']??'')==='manual'?null:(string)($m['sender']??''),$reference);
             if(!isset($selection['policy']))continue;
             $messagePolicy=$selection['policy'];$n=$selection['notice'];
-        }else $n=dsPayNotice((string)($m['body']??''),$messagePolicy);
+        }else $n=dsPayNotice((string)($m['body']??''),$messagePolicy,$reference);
         if(!$n)continue;
         // Only re-evaluate observed recent messages; never infer a new payment from an old notice.
         if($n['at']<$now-86400||$n['at']>$now)continue;
