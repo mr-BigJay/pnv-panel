@@ -105,7 +105,7 @@ public final class DepositConversationActivity extends Activity {
                 LinearLayout b=bubble(PANEL,true);b.addView(text("✓ پرداخت و عملیات اشتراک در پنل تأیید شده",14,GREEN));orderCard(b,m);continue;
             }
             LinearLayout b=bubble(0xff183c63,false);
-            b.addView(text(m.optString("source").equals("manual")?"ارسال دستی":"پیامک پست‌بانک",13,INK));
+            b.addView(text(m.optString("source").equals("manual")?"ارسال دستی":"پیامک بانکی • "+m.optString("sender","بانک"),13,INK));
             b.addView(text(amount(m.optLong("amount")),17,INK));
             TextView body=text(m.optString("body"),14,INK);body.setTextIsSelectable(true);b.addView(body);
             b.addView(text("زمان ثبت: "+time(m.optLong("saved_at")),12,MUTED));
@@ -129,7 +129,7 @@ public final class DepositConversationActivity extends Activity {
             }
             reply.addView(text(title,14,color));
             JSONObject execution=m.optJSONObject("execution");
-            if("already_confirmed".equals(result)&&execution!=null&&"verified_panel_renewal".equals(execution.optString("confirmation_basis")))reply.addView(text("موفقیت تمدید در پنل احراز شد؛ پیامک به‌عنوان مدرک این پرداخت ثبت نشده است.",12,MUTED));
+            if("already_confirmed".equals(result)&&execution!=null&&("verified_panel_renewal".equals(execution.optString("confirmation_basis"))||"verified_panel_purchase".equals(execution.optString("confirmation_basis"))))reply.addView(text("موفقیت سفارش در پنل احراز شد؛ پیامک به‌عنوان مدرک این پرداخت ثبت نشده است.",12,MUTED));
             orderCard(reply,m.optJSONObject("order"));
         }
         status.setText("آخرین دریافت از پنل: "+time(r.optLong("server_time"))+" • "+r.optInt("total")+" مورد");status.setTextColor(available?GREEN:WARN);
