@@ -16,7 +16,8 @@ public final class RelayDiagnostics {
  private static String time(long value){return value<=0?"ثبت نشده":android.text.format.DateFormat.format("yyyy/MM/dd HH:mm:ss",value).toString();}
  private static boolean granted(Context c,String permission){return c.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
  public static String run(Context c){
-  StringBuilder b=new StringBuilder((DirectRelay.mode(c)?"BankRelay Direct 0.5":"BankRelay 0.4")+" — Diagnose\n"+time(System.currentTimeMillis())+"\n\n");
+  String version="unknown";try{version=c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;}catch(Exception ignored){}
+  StringBuilder b=new StringBuilder((DirectRelay.mode(c)?"BankRelay Direct ":"BankRelay ")+version+" — Diagnose\n"+time(System.currentTimeMillis())+"\n\n");
   SharedPreferences p=c.getSharedPreferences("settings",0);
   line(b,"۱. مجوزها","دریافت SMS: "+granted(c,Manifest.permission.RECEIVE_SMS)+" | خواندن Inbox: "+granted(c,Manifest.permission.READ_SMS));
   line(b,"۲. وضعیت دریافت","دریافت: "+p.getBoolean("enabled",false)+" | بازیابی: "+p.getBoolean("recovery",false)+
@@ -31,9 +32,9 @@ public final class RelayDiagnostics {
    if(!granted(c,Manifest.permission.READ_SMS))line(b,"۴. آزمون واقعی Inbox","اجرا نشد: ابتدا مجوز خواندن SMS را بدهید.");
    else try(Cursor r=InboxAccess.query(c,null,null)){
     if(r==null)throw new IllegalStateException("Null cursor");
-    int total=0, eligible=0, older=0, matching=0, seen=0;
+    int total=0, eligible=0, older=0, matching=0, seen=0, recentMatching=0, recentSeen=0;
     long latest=0, since=Math.max(p.getLong("recovery_since",System.currentTimeMillis()),System.currentTimeMillis()-86400000L);
-    Map<String,Integer> rejected=new LinkedHashMap<>();
+    Map<String,Integer> rejected=new LinkedHashMap<>(), recentRejected=new LinkedHashMap<>();
     boolean limited=false, hasSim=r.getColumnIndex("sub_id")>=0;
     while(r.moveToNext()){
      if(total==500){limited=true;break;}total++;
@@ -47,17 +48,19 @@ public final class RelayDiagnostics {
       reason=SmsRules.reason(from,bank[0],InboxAccess.subscription(r),Integer.parseInt(bank[1]),body,bank[2]);
       if(reason.isEmpty()){matched=true;break;}
      }
-     if(matched)matching++;else rejected.merge(reason,1,Integer::sum);
-     try(Cursor s=db.getReadableDatabase().rawQuery("SELECT _id FROM inbox_seen WHERE _id=?",new String[]{r.getString(0)})){if(s.moveToFirst())seen++;}
+     if(matched){matching++;if(date>=since)recentMatching++;}else{rejected.merge(reason,1,Integer::sum);if(date>=since)recentRejected.merge(reason,1,Integer::sum);}
+     try(Cursor s=db.getReadableDatabase().rawQuery("SELECT _id FROM inbox_seen WHERE _id=?",new String[]{r.getString(0)})){if(s.moveToFirst()){seen++;if(date>=since)recentSeen++;}}
     }
     String detail="موفق: درخواست واقعی خواندن صندوق پاسخ داد.\nپیام‌های بررسی‌شده: "+total+(limited?" (محدود به ۵۰۰ پیام اخیر)":"")+
      "\nتازه‌ترین پیام: "+time(latest)+"\nدر بازه بازیابی: "+eligible+" | قبل از مبدأ/بیش از ۲۴ ساعت: "+older+
      "\nمطابق فیلتر بانک در نمونه: "+matching+" | قبلاً بررسی‌شده: "+seen+
+     "\nدر بازه اخیر: مطابق فیلتر="+recentMatching+" | قبلاً بررسی‌شده="+recentSeen+
      "\nاین شمارش‌ها مستقل‌اند؛ پیام مطابق فیلتر ممکن است قدیمی یا تکراری باشد.";
     if(total==0)detail+="\nصندوق برای این برنامه خالی برگردانده شد؛ اگر در برنامه SMS پیام دارید، پروفایل کاری/فضای دوم و محدودیت‌های گوشی را بررسی کنید.";
     else if(eligible==0)detail+="\nعلت خالی بودن بازیابی: همه پیام‌های نمونه قبل از مبدأ هستند؛ مجوز خواندن برقرار است.";
     if(!hasSim)detail+="\nستون سیم در دسترس نیست؛ فیلتر سیم خاص ممکن است رد شود. برای بررسی، هر دو سیم را انتخاب کنید.";
     for(Map.Entry<String,Integer> e:rejected.entrySet())detail+="\nرد فیلتر: "+e.getKey()+" = "+e.getValue();
+    for(Map.Entry<String,Integer> e:recentRejected.entrySet())detail+="\nرد فیلتر در بازه اخیر: "+e.getKey()+" = "+e.getValue();
     line(b,"۴. آزمون واقعی Inbox و فیلتر",detail);
    }catch(Exception e){line(b,"۴. آزمون واقعی Inbox",InboxAccess.failure(e));}
    StringBuilder queue=new StringBuilder();
@@ -73,8 +76,11 @@ public final class RelayDiagnostics {
    JobScheduler jobs=c.getSystemService(JobScheduler.class);
    line(b,"۶. پس‌زمینه و زمان‌بندی","معاف از بهینه‌سازی باتری: "+power.isIgnoringBatteryOptimizations(c.getPackageName())+
     "\nمحدودیت پس‌زمینه: "+(android.os.Build.VERSION.SDK_INT>=28?activity.isBackgroundRestricted():"نامشخص")+
-    "\nکار دوره‌ای ثبت‌شده: "+(jobs.getPendingJob(12)!=null)+"\nآخرین شروع کار: "+time(p.getLong("last_job_start",0))+
-    "\nکار دوره‌ای فعلی به شبکه نیاز دارد. وضعیت Autostart در Poco خودکار قابل تأیید نیست؛ تنظیمات گوشی را بررسی کنید.");
+    "\nکار دوره‌ای ثبت‌شده: "+(jobs.getPendingJob(12)!=null)+" | کار فوری ثبت‌شده: "+(jobs.getPendingJob(11)!=null)+
+    "\nنتیجه ثبت فوری: "+p.getString("job_schedule_11","—")+" | دوره‌ای: "+p.getString("job_schedule_12","—")+
+    "\nآخرین تلاش ثبت: "+time(p.getLong("last_schedule",0))+" | خطای ثبت: "+p.getString("job_schedule_error","—")+
+    "\nآخرین شروع کار: "+time(p.getLong("last_job_start",0))+" | پایان: "+time(p.getLong("last_job_finish",0))+" | خطای کار: "+p.getString("last_job_error","—")+
+    "\nدر Direct جدید، بازیابی دوره‌ای بدون شبکه هم قابل اجراست؛ ارسال به شبکه نیاز دارد. وضعیت Autostart در Poco خودکار قابل تأیید نیست؛ تنظیمات گوشی را بررسی کنید.");
   }catch(Exception e){line(b,"۶. پس‌زمینه","قابل بررسی نیست: "+e.getClass().getSimpleName());}
   try{
    ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);

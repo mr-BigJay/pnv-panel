@@ -20,5 +20,6 @@ public class SmsReceiver extends BroadcastReceiver {
    int sub=SmsRules.subscription(b==null?null:b.get(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX),b==null?null:b.get("subscription"),b==null?null:b.get("subscription_id"));
    SmsIngress.accept(c,from,body.toString(),parts[0].getTimestampMillis()>0?parts[0].getTimestampMillis():System.currentTimeMillis(),sub,"دریافت مستقیم");
   }catch(Exception e){try(Store db=new Store(c)){db.diagnostic("?","خطای دریافت پیامک: "+e.getClass().getSimpleName());}}
+  finally{if(DirectRelay.mode(c)&&DirectRelay.settings(c).getBoolean("enabled",false))SendJob.schedule(c);}
  }
 }

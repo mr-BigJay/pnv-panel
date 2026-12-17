@@ -6,18 +6,73 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class SendJob extends JobService {
  private static final AtomicBoolean running=new AtomicBoolean(false);
  private volatile boolean stopped;
- public static void schedule(Context c){
+ private static volatile int activeJob=-1;
+ private static final int IMMEDIATE=11, PERIODIC=12;
+ private static int submit(Context c,JobScheduler j,ComponentName n,int id,boolean periodic){
+  int result=JobScheduler.RESULT_FAILURE;
+  String failure="";
+  for(boolean persisted:new boolean[]{true,false}){
+   try{
+    JobInfo.Builder b=new JobInfo.Builder(id,n).setPersisted(persisted);
+    // Recovery must also scan while offline; sending itself remains network dependent.
+    if(periodic)b.setPeriodic(15*60*1000L);
+    else b.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(1000);
+    result=j.schedule(b.build());
+    if(result==JobScheduler.RESULT_SUCCESS){
+     failure=persisted?"":"ثبت بدون ماندگاری؛ پس از راه‌اندازی گوشی مجدداً ثبت می‌شود";
+     break;
+    }
+    failure="JobScheduler rejected job";
+   }catch(RuntimeException e){failure=e.getClass().getSimpleName();}
+  }
+  c.getSharedPreferences("settings",0).edit().putString("job_schedule_"+id,result==JobScheduler.RESULT_SUCCESS?"OK "+failure:"FAILED "+failure).putLong("last_schedule",System.currentTimeMillis()).apply();
+  return result;
+ }
+ public static synchronized void schedule(Context c){
+  if(!DirectRelay.mode(c)){
+   JobScheduler j=c.getSystemService(JobScheduler.class);
+   ComponentName n=new ComponentName(c,SendJob.class);
+   if(j.getPendingJob(11)==null)j.schedule(new JobInfo.Builder(11,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(1000).setPersisted(true).build());
+   if(j.getPendingJob(12)==null)j.schedule(new JobInfo.Builder(12,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15*60*1000).setPersisted(true).build());
+   return;
+  }
   JobScheduler j=c.getSystemService(JobScheduler.class);
   ComponentName n=new ComponentName(c,SendJob.class);
-  if(j.getPendingJob(11)==null)j.schedule(new JobInfo.Builder(11,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(1000).setPersisted(true).build());
-  if(j.getPendingJob(12)==null)j.schedule(new JobInfo.Builder(12,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15*60*1000).setPersisted(true).build());
+  try{
+   if(RelayScheduleRules.missing(j.getPendingJob(PERIODIC)!=null,activeJob,PERIODIC))submit(c,j,n,PERIODIC,true);
+   if(RelayScheduleRules.missing(j.getPendingJob(IMMEDIATE)!=null,activeJob,IMMEDIATE)&&!running.get())submit(c,j,n,IMMEDIATE,false);
+  }catch(RuntimeException e){c.getSharedPreferences("settings",0).edit().putString("job_schedule_error",e.getClass().getSimpleName()).apply();}
+ }
+ private boolean pendingDirect(){
+  if(!DirectRelay.mode(this)||!DirectRelay.ready(this)||!DirectRelay.settings(this).getBoolean("enabled",false))return false;
+  try(Store db=new Store(this);Cursor r=db.getReadableDatabase().rawQuery("SELECT 1 FROM queue WHERE target=? AND status='pending' AND received>=? LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(DirectRelay.settings(this).getLong("direct_since",Long.MAX_VALUE))})){return r.moveToFirst();}
+  catch(RuntimeException e){return false;}
  }
  public boolean onStartJob(JobParameters p){
-  if(!running.compareAndSet(false,true))return false;stopped=false;
+  if(!running.compareAndSet(false,true)){
+   if(DirectRelay.mode(this)&&p.getJobId()==IMMEDIATE){
+    // A simultaneous periodic worker owns the queue. Retry this one-shot with OS backoff.
+    new android.os.Handler(getMainLooper()).post(()->jobFinished(p,true));
+    return true;
+   }
+   return false;
+  }
+  stopped=false;activeJob=p.getJobId();
   getSharedPreferences("settings",0).edit().putLong("last_job_start",System.currentTimeMillis()).apply();
-  new Thread(()->{try{drain();}finally{running.set(false);jobFinished(p,false);}},"bale-queue").start();return true;
+  new Thread(()->{
+   try{drain();}
+   catch(RuntimeException e){getSharedPreferences("settings",0).edit().putString("last_job_error",e.getClass().getSimpleName()).apply();}
+   finally{
+    boolean retry=pendingDirect();
+    boolean cancelled=stopped;
+    activeJob=-1;running.set(false);
+    if(!cancelled)jobFinished(p,RelayScheduleRules.retryOneShot(retry,p.getJobId(),IMMEDIATE));
+    if(DirectRelay.mode(this)&&retry&&p.getJobId()==PERIODIC)schedule(this);
+    getSharedPreferences("settings",0).edit().putLong("last_job_finish",System.currentTimeMillis()).apply();
+   }
+  },"relay-queue").start();return true;
  }
- public boolean onStopJob(JobParameters p){stopped=true;return true;}
+ public boolean onStopJob(JobParameters p){if(p.getJobId()==activeJob)stopped=true;return true;}
  private void drain(){
   InboxRecovery.scan(this);
   if(DirectRelay.mode(this)){drainDirect();return;}
