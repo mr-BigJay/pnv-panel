@@ -16,7 +16,12 @@ if(!is_array($p))smsRespond(400,['ok'=>false,'error'=>'invalid_payload']);
 try{
     [$code,$data]=dsState(function(array &$s)use($key,$p){return dsAccept($s,$key,$p,time());});
     if($code===401)$data['error']='connection_key_not_paired';
-    if($code===200&&($data['status']??'')==='feed')$data=dsBuildFeed($data,dsOrderSnapshot(),time());
+    if($code===200&&($data['status']??'')==='feed'){
+        $policy=dsState(fn(array &$s)=>dsAuth($s,$key)?dsPayPolicy($s):null,false);
+        if($policy===null)smsRespond(401,['ok'=>false,'error'=>'connection_key_not_paired']);
+        require_once '/var/www/html/instant_pay_lib.php';
+        $data=dsPayBuildVerifiedFeed($data,dsOrderSnapshot(),time(),$policy,xuiLoadPayments(),'xuiRenewProvisionStoreRead','xuiPaymentRowProvisionKey',instantPayMatchGraceSeconds());
+    }
     $data=dsPayDispatch($key,$p,$code,$data);
     smsRespond($code,$data);
 }catch(Throwable $e){error_log('direct-sms-inbox: storage error');smsRespond(503,['ok'=>false,'error'=>'storage_unavailable']);}
