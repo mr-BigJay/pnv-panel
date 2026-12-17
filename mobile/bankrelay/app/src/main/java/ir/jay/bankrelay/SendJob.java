@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class SendJob extends JobService {
  private static final AtomicBoolean running=new AtomicBoolean(false);
  private volatile boolean stopped;
- private volatile int activeJob=-1;
+ private static volatile int activeJob=-1;
  private static final int IMMEDIATE=11, PERIODIC=12;
  private static int submit(Context c,JobScheduler j,ComponentName n,int id,boolean periodic){
   int result=JobScheduler.RESULT_FAILURE;
@@ -39,8 +39,8 @@ public class SendJob extends JobService {
   JobScheduler j=c.getSystemService(JobScheduler.class);
   ComponentName n=new ComponentName(c,SendJob.class);
   try{
-   if(j.getPendingJob(PERIODIC)==null)submit(c,j,n,PERIODIC,true);
-   if(j.getPendingJob(IMMEDIATE)==null&&!running.get())submit(c,j,n,IMMEDIATE,false);
+   if(RelayScheduleRules.missing(j.getPendingJob(PERIODIC)!=null,activeJob,PERIODIC))submit(c,j,n,PERIODIC,true);
+   if(RelayScheduleRules.missing(j.getPendingJob(IMMEDIATE)!=null,activeJob,IMMEDIATE)&&!running.get())submit(c,j,n,IMMEDIATE,false);
   }catch(RuntimeException e){c.getSharedPreferences("settings",0).edit().putString("job_schedule_error",e.getClass().getSimpleName()).apply();}
  }
  private boolean pendingDirect(){
@@ -66,7 +66,7 @@ public class SendJob extends JobService {
     boolean retry=pendingDirect();
     boolean cancelled=stopped;
     activeJob=-1;running.set(false);
-    if(!cancelled)jobFinished(p,retry&&p.getJobId()==IMMEDIATE);
+    if(!cancelled)jobFinished(p,RelayScheduleRules.retryOneShot(retry,p.getJobId(),IMMEDIATE));
     if(DirectRelay.mode(this)&&retry&&p.getJobId()==PERIODIC)schedule(this);
     getSharedPreferences("settings",0).edit().putLong("last_job_finish",System.currentTimeMillis()).apply();
    }
