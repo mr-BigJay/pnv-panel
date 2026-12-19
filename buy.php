@@ -57,6 +57,7 @@ text-decoration:none;
 }
 #checkoutHome:not([hidden]){display:grid;place-items:center}
 </style>
+<link rel="stylesheet" href="assets/orbit/orbit.css?v=1">
 </head>
 <body>
 <div class="box">
@@ -154,18 +155,7 @@ text-decoration:none;
 <div class="payCreating" id="payCreating">در حال ایجاد مبلغ پرداخت…</div>
 
 <div class="instantPay" id="instantPay" hidden>
-<div class="instantPayTop">
-<div class="instantPayHead" id="instantPayHead">مهلت پرداخت</div>
-<div class="instantTimer" id="instantTimer">۳۰:۰۰</div>
-</div>
-
-<div class="instantAmountLabel">مبلغ قابل پرداخت</div>
-<div class="instantAmountRow">
-<div class="instantAmount" id="instantAmount">—</div>
-<button type="button" class="iconCopyBtn" id="copyAmountBtn" title="کپی مبلغ" aria-label="کپی مبلغ">
-<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-</button>
-</div>
+<?php require __DIR__ . '/checkout_orbit.php'; ?>
 <div class="instantExactHint">
 <span class="instantExactHintLine">دقیقاً همین مبلغ را کارت به کارت کنید</span>
 <span class="instantExactHintLine instantExactHintSub">تا اتوماتیک تایید شده و اشتراکتان آنی تحویل گردد</span>
@@ -173,24 +163,19 @@ text-decoration:none;
 
 <div class="instantStatus" id="instantStatus" hidden></div>
 
-<div class="instantApproved" id="instantApproved" hidden>
-<div class="instantDoneTitle">پرداخت شما تأیید شد ✅</div>
-<div class="instantStatus">اشتراک آماده است. برای مشاهده روی ادامه بزنید.</div>
-<button type="button" class="btnNext" id="toStep3">ادامه ←</button>
-</div>
 </div>
 </div>
 </div>
 
-<!-- STEP 3 -->
 <div class="formStep" id="step3">
 <div class="resultScreen">
 <div class="resultSuccessBanner">
-<span class="resultSuccessTick" aria-hidden="true">✅</span>
+<span class="resultSuccessTick" aria-hidden="true">✓</span>
 <div class="resultSuccessText">
 <strong>اشتراک شما با موفقیت فعال شد</strong>
 <span>لینک و QR آماده است</span>
 </div>
+<a class="orbitLink" href="subscriptions.php">مشاهده اشتراک من</a>
 </div>
 <div class="resultPlanSummary planSummary is-visible">
 <div class="planSummaryCard">
@@ -213,23 +198,14 @@ text-decoration:none;
 </div>
 <div class="resultQrHint">QR را با اپ VPN اسکن کنید</div>
 </div>
-<div class="resultActions">
-<a class="btnResultPrimary" href="subscriptions.php">اشتراک‌های من</a>
-</div>
+
 </div>
 </div>
 
 </form>
 </div>
 
-<div class="catLockModal" id="payGuideModal" aria-hidden="true">
-<div class="catLockBackdrop" id="payGuideBackdrop"></div>
-<div class="catLockCard" role="dialog" aria-modal="true" aria-labelledby="payGuideText">
-<p id="payGuideText"></p>
-<button type="button" class="catLockClose is-primary" id="payGuideBtn">ادامه</button>
-</div>
-</div>
-
+<script src="assets/orbit/orbit.js?v=1"></script>
 <script>
 const plansData = <?php echo json_encode($plansUi, JSON_UNESCAPED_UNICODE); ?>;
 const cardsData = <?php echo json_encode($cardsUi, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
@@ -242,7 +218,6 @@ const planEmpty = document.getElementById('planEmpty');
 const planListTitle = document.getElementById('planListTitle');
 const planSummary = document.getElementById('planSummary');
 const toStep2Btn = document.getElementById('toStep2');
-const toStep3Btn = document.getElementById('toStep3');
 const step1 = document.getElementById('step1');
 const step2 = document.getElementById('step2');
 const step3 = document.getElementById('step3');
@@ -270,7 +245,6 @@ const instantPayHead = document.getElementById('instantPayHead');
 const instantTimer = document.getElementById('instantTimer');
 const instantAmount = document.getElementById('instantAmount');
 const instantStatus = document.getElementById('instantStatus');
-const instantApproved = document.getElementById('instantApproved');
 const resultPlanLine1 = document.getElementById('resultPlanLine1');
 const resultPlanLine2 = document.getElementById('resultPlanLine2');
 const resultLink = document.getElementById('resultLink');
@@ -286,6 +260,8 @@ let selectedPlan = null;
 let payPollTimer = null;
 let payTickTimer = null;
 let currentPay = null;
+const orbit = createPaymentOrbit(instantPay, payWindowSeconds, () => currentPay);
+let pollEpoch = 0;
 let payCreateInFlight = false;
 
 function escapeHtml(s){
@@ -533,13 +509,6 @@ function cancelPayBeacon(id){
 }
 
 
-toStep3Btn.addEventListener('click', function(){
-    if(!currentPay || currentPay.status !== 'paid'){ return; }
-    fillResult(currentPay);
-    showStep(3);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-});
-
 function showResultQr(link){
     link = String(link || '').trim();
     if(!resultQrWrap || !resultQrImg) return;
@@ -691,6 +660,8 @@ function defaultPayTimerText(){
     return formatRemain(payWindowSeconds);
 }
 function stopPayWatchers(){
+    pollEpoch++;
+
     if(payPollTimer){ clearInterval(payPollTimer); payPollTimer = null; }
     if(payTickTimer){ clearInterval(payTickTimer); payTickTimer = null; }
 }
@@ -698,11 +669,11 @@ function stopPayWatchers(){
 function resetPaySession(){
     stopPayWatchers();
     const cancelId = currentPay && currentPay.id ? currentPay.id : '';
+    orbit.reset();
     currentPay = null;
     payCreateInFlight = false;
     if(payCreating) payCreating.classList.remove('is-visible');
     if(instantPay){ instantPay.hidden = true; }
-    if(instantApproved){ instantApproved.hidden = true; }
     if(instantStatus){ instantStatus.hidden = true; instantStatus.textContent = ''; }
     if(instantAmount){ instantAmount.textContent = '—'; }
     if(instantTimer){ instantTimer.textContent = defaultPayTimerText(); }
@@ -718,26 +689,24 @@ function renderPay(item){
     currentPay = item;
     if(payCreating) payCreating.classList.remove('is-visible');
     instantPay.hidden = false;
-    instantAmount.textContent = item.amount_text || '—';
-    instantTimer.textContent = formatRemain(item.remaining);
-
-    if(item.status === 'processing'){
-        instantPayHead.textContent = 'در حال آماده‌سازی';
+    orbit.update(item);
+    instantStatus.hidden = true;
+    const restart = document.getElementById('restartPayBtn');
+    if(restart) restart.hidden = true;
+    if(item.status === 'processing' || item.status === 'payment_received') return;
+    if(item.status === 'payment_received_provision_failed'){
+        stopPayWatchers();
         instantStatus.hidden = false;
-        instantStatus.textContent = 'واریز دیده شد؛ در حال ساخت اشتراک…';
-        instantApproved.hidden = true;
+        instantStatus.textContent = item.provision_error || item.message || 'واریز ثبت شد اما درخواست تکمیل نشد. با پشتیبانی تماس بگیرید.';
         return;
     }
-
     if(item.status === 'paid'){
         stopPayWatchers();
-        instantPayHead.textContent = 'پرداخت تأیید شد';
-        instantTimer.textContent = '✓';
-        instantStatus.hidden = true;
-        instantApproved.hidden = false;
-        fillResult(item);
-        showStep(3);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        orbit.paid(function(confirmed){
+            fillResult(confirmed);
+            showStep(3);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
         return;
     }
 
@@ -748,7 +717,6 @@ function renderPay(item){
         instantPayHead.textContent = 'مهلت تمام شد';
         instantStatus.hidden = false;
         instantStatus.textContent = 'مهلت ۳۰ دقیقه‌ای تمام شد. اگر همین الان واریز کرده‌اید تا ۱۰ دقیقه دیگر بررسی می‌شود؛ در غیر این صورت مبلغ جدید بسازید.';
-        instantApproved.hidden = true;
         let restartBtn = document.getElementById('restartPayBtn');
         if(!restartBtn && instantPay){
             restartBtn = document.createElement('button');
@@ -767,44 +735,49 @@ function renderPay(item){
         return;
     }
 
-    if(item.status === 'failed'){
+    if(item.status === 'failed' || item.status === 'cancelled'){
         stopPayWatchers();
         instantStatus.hidden = false;
         instantStatus.textContent = item.message || 'خطا در آماده‌سازی اشتراک';
-        instantApproved.hidden = true;
         return;
     }
 
     instantPayHead.textContent = 'مهلت پرداخت';
     instantStatus.hidden = true;
     instantStatus.textContent = '';
-    instantApproved.hidden = true;
     const restartBtn = document.getElementById('restartPayBtn');
     if(restartBtn) restartBtn.hidden = true;
 }
 
 function pollPayStatus(id){
-    fetch('instant-pay-api.php?action=status&id=' + encodeURIComponent(id), { credentials: 'same-origin' })
-    .then(function(r){ return r.json(); })
-    .then(function(data){ if(data && data.ok && data.item) renderPay(data.item); })
+    const epoch = pollEpoch;
+    fetch('instant-pay-api.php?action=status&id=' + encodeURIComponent(id), {
+        credentials: 'same-origin', cache: 'no-store'
+    })
+    .then(r => r.json())
+    .then(function(data){
+        if(epoch !== pollEpoch || !currentPay || currentPay.id !== id ||
+            !data || !data.ok || !data.item || data.item.id !== id) return;
+        if(instantPay.hasAttribute('data-busy') && ['waiting','expired'].includes(data.item.status)) return;
+        renderPay(data.item);
+    })
     .catch(function(){});
 }
 
 function startPayWatchers(id){
+    if(!currentPay || !['waiting','processing','payment_received','expired'].includes(currentPay.status)) return;
     stopPayWatchers();
-    payTickTimer = setInterval(function(){
-        if(!currentPay || currentPay.status !== 'waiting') return;
-        currentPay.remaining = Math.max(0, (currentPay.remaining || 0) - 1);
-        instantTimer.textContent = formatRemain(currentPay.remaining);
-    }, 1000);
+    payTickTimer = setInterval(orbit.tick, 1000);
     payPollTimer = setInterval(function(){ pollPayStatus(id); }, 2000);
     pollPayStatus(id);
-    document.addEventListener('visibilitychange', function onVis(){
-        if(!document.hidden && currentPay && currentPay.id === id && currentPay.status !== 'paid'){
-            pollPayStatus(id);
-        }
-    });
 }
+
+document.addEventListener('visibilitychange', function(){
+    if(!document.hidden && payPollTimer && currentPay){
+        orbit.tick();
+        pollPayStatus(currentPay.id);
+    }
+});
 
 function showPayCreateError(msg){
     if(payCreating){
@@ -815,6 +788,7 @@ function showPayCreateError(msg){
 }
 
 function ensureInstantPay(forceRestart){
+    if(instantPay.hasAttribute('data-busy')) return;
     const card = selectedCardInput ? selectedCardInput.value.trim() : '';
     const cardName = selectedCardNameInput ? selectedCardNameInput.value.trim() : '';
     const subname = document.getElementById('subnameInput').value.trim();
@@ -851,11 +825,11 @@ function ensureInstantPay(forceRestart){
         if(instantTimer) instantTimer.textContent = defaultPayTimerText();
         if(instantPayHead) instantPayHead.textContent = 'مهلت پرداخت';
         if(instantStatus){ instantStatus.hidden = true; instantStatus.textContent = ''; }
-        if(instantApproved) instantApproved.hidden = true;
     }
 
     const prevId = currentPay && currentPay.id ? currentPay.id : '';
     stopPayWatchers();
+    orbit.reset();
     currentPay = null;
 
     const startCreate = function(){
@@ -930,72 +904,15 @@ function copyText(t, msg, opts){
     }).catch(function(){ return false; });
 }
 
-const payGuideModal = document.getElementById('payGuideModal');
-const payGuideText = document.getElementById('payGuideText');
-const payGuideBtn = document.getElementById('payGuideBtn');
-let payGuideStep = 1;
-const payGuidePages = [
-    '<b>مبلغ کپی شد</b><br><br>' +
-    'توجه کنید مبلغ واریزی دقیقاً همین عدد ریالی باشد. نه کمتر، نه بیشتر، و آن را گرد نکنید.<br><br>' +
-    'بعد از واریز، معمولاً ظرف چند ثانیه پرداخت تأیید می‌شود و اشتراک خودکار ساخته یا تمدید می‌شود.',
-    'لازم نیست تا پایان فرآیند در این صفحه منتظر بمانید؛ اگر صفحه را ببندید هم مشکلی پیش نخواهد آمد و پرداخت شما تأیید خواهد شد.<br><br>' +
-    'برای دیدن وضعیت خرید یا تمدید اشتراک، از داشبورد وارد بخش <b>اشتراک‌های من</b> شوید.'
-];
-
-function openPayGuide(){
-    if(!payGuideModal || !payGuideText || !payGuideBtn) return;
-    payGuideStep = 1;
-    renderPayGuideStep();
-    payGuideModal.classList.add('is-open');
-    payGuideModal.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
-}
-
-function renderPayGuideStep(){
-    if(!payGuideText || !payGuideBtn) return;
-    payGuideText.innerHTML = payGuidePages[payGuideStep - 1] || '';
-    if(payGuideStep === 1){
-        payGuideBtn.textContent = 'ادامه';
-        payGuideBtn.classList.add('is-primary');
-    } else {
-        payGuideBtn.textContent = 'متوجه شدم';
-        payGuideBtn.classList.remove('is-primary');
-    }
-}
-
-function closePayGuide(){
-    if(!payGuideModal) return;
-    payGuideModal.classList.remove('is-open');
-    payGuideModal.setAttribute('aria-hidden', 'true');
-    document.body.style.overflow = '';
-}
-
-if(payGuideBtn){
-    payGuideBtn.addEventListener('click', function(){
-        if(payGuideStep === 1){
-            payGuideStep = 2;
-            renderPayGuideStep();
-            return;
-        }
-        closePayGuide();
-    });
-}
-
 document.getElementById('copyCardBtn').addEventListener('click', function(){
     const raw = (selectedCardInput && selectedCardInput.value) || payCardNumber.textContent.replace(/\s+/g, '');
     copyText(String(raw).replace(/\D+/g, ''), 'شماره کارت کپی شد');
-});
-document.getElementById('copyAmountBtn').addEventListener('click', function(){
-    if(!currentPay) return;
-    copyText(currentPay.amount, '', { silent: true }).then(function(){
-        openPayGuide();
-    });
 });
 document.getElementById('copyLinkBtn').addEventListener('click', function(){ copyText(resultLink.textContent.trim(), 'لینک کپی شد'); });
 
 </script>
 <?php if($resumeCheckout !== null){ ?>
-<script src="assets/js/checkout-pending.js?v=2"></script>
+<script src="assets/js/checkout-pending.js?v=3"></script>
 <?php } ?>
 </body>
 </html>
