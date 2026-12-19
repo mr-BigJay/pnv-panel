@@ -30,9 +30,10 @@ if(pendingCheckout){
     let deadline = details ? Date.now() + Number(details.dataset.remaining) * 1000 : 0;
     function hidePaymentDetails(){
         if(details) details.hidden = true;
+        instantPay.hidden = true;
+        pendingCheckout.hidden = false;
         if(saved){
             originalPayment.hidden = true;
-            pendingCheckout.hidden = false;
         }
         clearInterval(timerId);
     }
@@ -41,7 +42,7 @@ if(pendingCheckout){
         timerId = setInterval(function(){
             const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
             timer.textContent = formatRemain(seconds);
-            if(saved) instantTimer.textContent = formatRemain(seconds);
+            if(saved) orbit.tick();
             if(!seconds){
                 hidePaymentDetails();
                 statusTitle.textContent = 'مهلت پرداخت به پایان رسید';
@@ -63,21 +64,23 @@ if(pendingCheckout){
                     return;
                 }
                 const item = data.item;
+                if(item.id !== orderId) return;
+                if(['payment_received','processing','paid'].includes(item.status)){
+                    clearInterval(timerId);
+                    if(details) details.hidden = true;
+                    pendingCheckout.hidden = true;
+                    if(saved) originalPayment.hidden = false;
+                    else step2.appendChild(instantPay);
+                    renderPay(item);
+                    if(item.status !== 'paid') setTimeout(checkStatus, 3000);
+                    return;
+                }
                 if(details && item.status !== 'waiting'){
                     hidePaymentDetails();
-                    if(['payment_received', 'processing'].includes(item.status)){
-                        statusTitle.textContent = 'پرداخت در انتظار تأیید';
-                        statusText.textContent = 'واریز ثبت شد و تمدید در حال انجام است.';
-                    }else if(item.status === 'expired'){
+                    if(item.status === 'expired'){
                         statusTitle.textContent = 'مهلت پرداخت به پایان رسید';
                         statusText.textContent = 'اگر واریز کرده‌اید، منتظر بررسی پرداخت بمانید.';
                     }
-                }
-                if(item.status === 'paid'){
-                    fillResult(item);
-                    showStep(3);
-                    window.scrollTo(0, 0);
-                    return;
                 }
                 if(['failed', 'cancelled', 'payment_received_provision_failed'].includes(item.status)){
                     hidePaymentDetails();

@@ -1,0 +1,36 @@
+@font-face{font-family:OrbitDigits;src:url(digits.woff) format("woff");font-weight:700;font-display:swap}
+@font-face{font-family:OrbitFa;src:url(Regular.woff) format("woff");font-weight:400;font-display:swap}
+@font-face{font-family:OrbitFa;src:url(Bold.woff) format("woff");font-weight:700;font-display:swap}
+#instantPay .payOrbit,#step3 .resultSuccessBanner{font-family:OrbitFa,Tahoma,sans-serif;color:#effbf6}
+.payOrbit{position:relative;margin:0 auto;width:min(100%,300px);aspect-ratio:1;container-type:inline-size;background:radial-gradient(circle,#09371f,transparent 71%)}
+.orbitTrack{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke-width:6;stroke-linecap:round}
+.orbitArc{stroke-dasharray:1;stroke-dashoffset:var(--elapsed,0);transition:stroke-dashoffset .6s linear}
+.orbitPointer{transform-origin:150px 150px;transform:rotate(var(--angle,360deg));transition:transform .6s linear;filter:drop-shadow(0 0 6px #adffd6)}
+.orbitWaiting>*{position:absolute;left:50%;transform:translate(-50%,-50%);white-space:nowrap;line-height:1.35}
+.orbitHidden{height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+#instantTimer{top:22.33%;font:700 17px/1 OrbitDigits,sans-serif;font-size:5.67cqw;border:1px solid #2d724b;border-radius:20px;background:#123f29;padding:2.5% 7%}
+.orbitLabel{top:37.33%;font-size:13px;font-size:4.33cqw;color:#aac7bb}
+#instantAmount{width:max-content;padding:0;margin:0;top:50%;color:#83edab;font:700 32px/1 OrbitDigits,sans-serif;font-size:min(11.66cqw,var(--fit,11.66cqw));animation:orbitPulse 2.4s ease-in-out infinite}
+.orbitRial{top:60.67%;font-size:14px;font-size:4.67cqw;font-weight:bold}
+#copyAmountBtn{top:75.67%;display:flex;align-items:center;justify-content:center;gap:7px;padding:0;width:max(38%,104px);height:44px;background:#0c412b;color:#83edab;border:1px solid #2d8056;border-radius:15px;font:700 13px OrbitFa,Tahoma,sans-serif;transition:background .2s,color .2s;cursor:pointer}
+#copyAmountBtn svg{width:17px;height:17px;stroke:currentColor;stroke-width:2;fill:none}
+#copyAmountBtn:active{scale:.97}
+#copyAmountBtn[data-feedback] svg{display:none}
+#copyAmountBtn[data-feedback=ok]{background:#83edab;color:#072e19}
+#copyAmountBtn[data-feedback=ok]::before{content:"✓";font-size:18px}
+#copyAmountBtn[data-feedback] span{animation:orbitFade 1.15s ease both}
+.orbitBusy,#instantPay[data-busy] .orbitWaiting,#instantPay[data-busy] .instantExactHint,#instantPay[data-busy] #restartPayBtn{display:none}
+#instantPay[data-busy] .orbitBusy{display:flex;position:absolute;inset:0;align-items:center;justify-content:center;flex-direction:column;gap:10px;font-size:13px;font-size:4.35cqw}
+.orbitBusy strong{color:#83edab;font-size:19px;font-size:6.4cqw}
+.orbitBusy i{width:36px;height:36px;border:3px solid #225d3c;border-top-color:#83edab;border-radius:50%;animation:orbitSpin .9s linear infinite}
+#instantPay[data-busy] .orbitPointer{animation:orbitSpin 2.5s linear infinite}
+#instantPay[data-busy] .orbitArc{stroke-dashoffset:0}
+#step3 .resultSuccessBanner{flex-direction:column;text-align:center;padding:26px 15px 20px;gap:16px;border-radius:18px;background:#052e16;border:1px solid rgba(34,197,94,.35)}
+#step3 .resultSuccessTick{display:grid;place-items:center;width:60px;height:60px;border-radius:50%;background:#83edab;color:#072e19;box-shadow:0 0 22px #83edab55,0 0 0 11px #09371f,0 0 0 12px #298255;margin:12px;font:700 33px sans-serif}
+#step3 .resultSuccessText strong{font-size:18px}
+#step3 .resultSuccessText span{font-size:13px;line-height:1.9;color:#a1fbd0}
+#step3 .orbitLink{display:inline-block;background:#83edab;color:#062718;text-decoration:none;padding:10px 24px;border-radius:12px;font-size:14px;font-weight:700}
+@keyframes orbitPulse{50%{scale:1.018}}
+@keyframes orbitFade{0%,100%{opacity:0}12%,80%{opacity:1}}
+@keyframes orbitSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.payOrbit *{animation:none!important;transition:none!important}}
