@@ -147,6 +147,24 @@ if(!function_exists('renewReservePath')){
         return hash('sha256', strtolower(trim((string)$username)) . '|' . strtolower(trim((string)$host)) . '|' . trim((string)$subId));
     }
 
+    // A client is shared by the payment and cron paths, independent of order ID.
+    function renewReserveClientLock($host, $subId, $wait = true){
+        $key = renewReserveQueueKey('', $host, $subId);
+        $fp = fopen(xuiLocksDir() . '/renew_client_' . $key . '.lock', 'c');
+        if($fp && flock($fp, LOCK_EX | ($wait ? 0 : LOCK_NB))){
+            return $fp;
+        }
+        if($fp) fclose($fp);
+        return false;
+    }
+
+    function renewReserveForLink($link){
+        $host = strtolower((string)parse_url($link, PHP_URL_HOST));
+        $path = (string)parse_url($link, PHP_URL_PATH);
+        return $host && preg_match('~^/sub/([^/]+)/?$~i', $path, $parts)
+            ? renewReserveQueueKey('', $host, $parts[1]) : '';
+    }
+
     function renewReserveMakeId(){
         return 'rsv_' . bin2hex(random_bytes(8));
     }
@@ -478,8 +496,8 @@ if(!function_exists('renewReservePath')){
         return $pending;
     }
 
-    function renewReserveQueueWorkItems(){
-        $loaded = renewReserveLoadResult();
+    function renewReserveQueueWorkItems($loaded = null){
+        $loaded = $loaded ?? renewReserveLoadResult();
 
         if(empty($loaded['ok']) || !is_array($loaded['items'])){
             return [];
@@ -535,9 +553,13 @@ if(!function_exists('renewReservePath')){
             }
         }
 
-        usort($work, static function($a, $b){
-            return intval($a['reserved_at'] ?? 0) <=> intval($b['reserved_at'] ?? 0);
-        });
+        // Rotate across subscriptions only. A newer purchase cannot pass its own head.
+        $priority = static function($row){
+            $checked = intval($row['last_check_at'] ?? 0);
+            return [$checked ?: intval($row['reserved_at'] ?? 0), $checked ? 1 : 0,
+                    intval($row['due_at'] ?? 0) ?: PHP_INT_MAX, intval($row['reserved_at'] ?? 0)];
+        };
+        usort($work, static fn($a,$b) => $priority($a) <=> $priority($b));
 
         return $work;
     }
@@ -636,6 +658,19 @@ if(!function_exists('renewReservePath')){
             return ['ok' => false, 'code' => 'ambiguous', 'error' => 'نیاز به بررسی دستی افزایش حجم'];
         }
 
+        // Only a verified reset recorded for this operation can be finalized.
+        // Never repeat a remote write during recovery.
+        if($days > 0 && $opId !== '' && ($fresh['verified_reset_op'] ?? '') === $opId
+            && hash_equals(hash('sha256', $id . '|activate|' . $anchorMs), $opId)
+            && xuiRenewVerifyPlanMetadata($client, $gb, $days, $anchorMs)){
+            $done = renewReserveUpdateById($id, [
+                'status' => 'activated', 'activated_at' => renewReserveNow(),
+                'last_check_at' => renewReserveNow(), 'last_check_note' => 'recovered_verified_reset',
+                'last_error' => '',
+            ]);
+            return ['ok' => is_array($done), 'reserve_id' => $id];
+        }
+
         // Without a persisted activated result the reset may have succeeded
         // before the worker died. Metadata alone does not establish delivery.
         // Never reopen the reservation for a second reset.
@@ -649,14 +684,14 @@ if(!function_exists('renewReservePath')){
     }
 
     function renewReserveUserMessageReserved(){
-        return 'پرداخت تأیید شد. پلن جدید پس از اتمام حجم یا زمان پلن فعلی به‌صورت خودکار فعال می‌شود.';
+        return 'پرداخت تایید شد و پلن جدید شما در صف رزرو قرار گرفت. با پایان حجم یا زمان اشتراک فعلی، پلن‌های رزروشده به ترتیب خرید فعال می‌شوند.';
     }
 
     function renewReserveUserMessageActivated(){
         return 'پلن جدید شما فعال شد.';
     }
 
-    function renewReserveCreateFromPayment(array $paymentRow, array $parsed, $server, $gb, $days, $planText){
+    function renewReserveCreateFromPayment(array $paymentRow, array $parsed, $server, $gb, $days, $planText, $queuedBehind = false){
         $username = trim((string)($paymentRow[0] ?? ''));
         $subLink = function_exists('xuiBuildSubLink')
             ? xuiBuildSubLink($parsed['host'], $parsed['sub_id'], function_exists('xuiLoadConfig') ? xuiLoadConfig() : [])
@@ -671,6 +706,7 @@ if(!function_exists('renewReservePath')){
             'sub_link' => $subLink,
             'server_id' => trim((string)($server['id'] ?? '')),
             'server_host' => trim((string)($parsed['host'] ?? '')),
+            'queued_behind' => $queuedBehind,
             'plan_text' => trim((string)$planText),
             'plan_gb' => intval($gb),
             'plan_days' => intval($days),
@@ -684,15 +720,17 @@ if(!function_exists('renewReservePath')){
     }
 
     function renewReserveBuildPaymentSuccess(array $reservation, $subLink){
+        $active = ($reservation['status'] ?? '') === 'activated';
         return [
             'ok' => true,
             'link' => $subLink,
             'sub_id' => trim((string)($reservation['sub_id'] ?? '')),
             'server_id' => trim((string)($reservation['server_id'] ?? '')),
             'gb' => intval($reservation['plan_gb'] ?? 0),
-            'renew_outcome' => 'reserved',
+            'queued_behind' => !empty($reservation['queued_behind']),
+            'renew_outcome' => $active ? 'renewed' : 'reserved',
             'renew_reserve_id' => trim((string)($reservation['id'] ?? '')),
-            'user_renew_message' => renewReserveUserMessageReserved(),
+            'user_renew_message' => $active ? renewReserveUserMessageActivated() : renewReserveUserMessageReserved(),
             'method' => 'renew_reserve',
         ];
     }
@@ -800,6 +838,11 @@ if(!function_exists('renewReservePath')){
             return ['ok' => false, 'skipped' => true, 'reason' => 'locked'];
         }
 
+        $clientLock = renewReserveClientLock($reservation['server_host'] ?? '', $reservation['sub_id'] ?? '', false);
+        if(!$clientLock){
+            fclose($fp);
+            return ['ok' => false, 'skipped' => true, 'reason' => 'client_locked'];
+        }
         try{
             $fresh = null;
 
@@ -848,7 +891,8 @@ if(!function_exists('renewReservePath')){
 
             if(!$server){
                 renewReserveUpdateById($id, [
-                    'status' => 'activation_failed',
+                    'status' => 'reserved',
+                    'last_check_note' => 'server_missing',
                     'last_error' => 'سرور XUI پیدا نشد',
                     'last_check_at' => renewReserveNow(),
                 ]);
@@ -891,7 +935,8 @@ if(!function_exists('renewReservePath')){
 
             if(!empty($runtime['ambiguous'])){
                 renewReserveUpdateById($id, [
-                    'status' => 'ambiguous',
+                    'status' => 'reserved',
+                    'last_check_note' => 'runtime_unknown',
                     'last_error' => 'وضعیت اشتراک نامشخص است',
                     'last_check_at' => renewReserveNow(),
                 ]);
@@ -900,11 +945,13 @@ if(!function_exists('renewReservePath')){
             }
 
             if(empty($runtime['should_activate_now'])){
-                renewReserveUpdateById($id, [
+                $savedCheck = renewReserveUpdateById($id, [
                     'last_check_at' => renewReserveNow(),
                     'last_check_note' => 'not_due',
+                    'due_at' => empty($runtime['time_remaining_sec']) ? 0 : renewReserveNow() + intval($runtime['time_remaining_sec']),
                 ]);
 
+                if(!$savedCheck) return ['ok' => false, 'code' => 'persist_failed'];
                 return ['ok' => false, 'skipped' => true, 'reason' => 'not_due'];
             }
 
@@ -945,7 +992,18 @@ if(!function_exists('renewReservePath')){
                 return $applied;
             }
 
+            if(!empty($applied['traffic_reset_verified'])){
+                $proof = renewReserveUpdateById($id, [
+                    'verified_reset_op' => $opId, 'traffic_reset_verified' => true,
+                    'verified_used_bytes' => $applied['verified_used_bytes'] ?? null,
+                    'last_check_at' => renewReserveNow(),
+                ]);
+                if(!is_array($proof)) return ['ok' => false, 'code' => 'persist_failed'];
+            }
             $verifyLookup = xuiRenewLookupClient($server, $subId, $subLink);
+            if(($verifyLookup['status'] ?? '') === 'api_error' && !empty($proof)){
+                return ['ok' => false, 'code' => 'api_error'];
+            }
             if(($verifyLookup['status'] ?? '') !== 'found'
                 || !is_array($verifyLookup['client'] ?? null)
                 || !xuiRenewVerifyPlanMetadata($verifyLookup['client'], $gb, $days, $anchorMs)){
@@ -983,6 +1041,7 @@ if(!function_exists('renewReservePath')){
             ];
         }
         finally{
+            fclose($clientLock);
             flock($fp, LOCK_UN);
             fclose($fp);
         }
@@ -993,13 +1052,33 @@ if(!function_exists('renewReservePath')){
         $processed = 0;
         $summary = ['activated' => 0, 'skipped' => 0, 'failed' => 0];
 
-        foreach(renewReserveQueueWorkItems() as $reservation){
+        $loaded = renewReserveLoadResult();
+        if(empty($loaded['ok'])) return ['failed' => 1, 'error' => 'queue_corrupt'];
+        $work = renewReserveQueueWorkItems($loaded);
+        $summary += ['eligible' => count($work), 'processed' => 0, 'waiting' => 0,
+                     'manual_review' => 0, 'oldest_check_age' => 0, 'api_errors' => 0];
+        foreach($loaded['items'] as $row){
+            $status = $row['status'] ?? '';
+            if(in_array($status, ['ambiguous','activation_failed'], true)) $summary['manual_review']++;
+            if(in_array($status, ['reserved','activating'], true)) $summary['waiting']++;
+        }
+        foreach($work as $reservation){
             if($processed >= $limit){
                 break;
             }
 
             $processed++;
-            $result = renewReserveActivateOne($reservation);
+            $last = intval($reservation['last_check_at'] ?? 0) ?: intval($reservation['reserved_at'] ?? 0);
+            $summary['oldest_check_age'] = max($summary['oldest_check_age'], renewReserveNow() - $last);
+            try{
+                $result = renewReserveActivateOne($reservation);
+            }catch(Throwable $e){
+                $result = ['ok' => false, 'code' => 'worker_exception'];
+            }
+            if(($result['code'] ?? '') === 'api_error') $summary['api_errors']++;
+            if(empty($result['ok']) && ($result['reason'] ?? '') !== 'not_due'){
+                renewReserveUpdateById($reservation['id'], ['last_check_at' => renewReserveNow()]);
+            }
 
             if(!empty($result['ok'])){
                 $summary['activated']++;
@@ -1012,6 +1091,8 @@ if(!function_exists('renewReservePath')){
             }
         }
 
+        $summary['processed'] = $processed;
+        $summary['unchecked'] = count($work) - $processed;
         return $summary;
     }
 }

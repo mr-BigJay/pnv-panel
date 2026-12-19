@@ -112,7 +112,24 @@ public final class DirectRelay {
         settings(c).edit().putBoolean("direct_tested",true).putLong("direct_last_test",System.currentTimeMillis()).commit();
     }
     public static void heartbeat(Context c)throws Exception{
-        JSONObject r=request(c,new JSONObject().put("type","heartbeat"));
+        JSONObject payload=new JSONObject().put("type","heartbeat");
+        try(Store db=new Store(c);android.database.Cursor rows=db.getReadableDatabase().rawQuery(
+                "SELECT COUNT(CASE WHEN status IN ('pending','sending') THEN 1 END),COUNT(CASE WHEN status='rejected' THEN 1 END),MIN(CASE WHEN status IN ('pending','sending') THEN received END) FROM queue WHERE target=? AND received>=?",
+                new String[]{TARGET,Long.toString(settings(c).getLong("direct_since",Long.MAX_VALUE))})){
+            if(rows.moveToFirst()){
+                android.os.BatteryManager battery=c.getSystemService(android.os.BatteryManager.class);
+                payload.put("health",new JSONObject()
+                    .put("pending",rows.getInt(0)).put("rejected",rows.getInt(1))
+                    .put("oldest",rows.getLong(2)/1000)
+                    .put("recovery",settings(c).getBoolean("recovery",false))
+                    .put("auto",ready(c))
+                    .put("last_sent",settings(c).getLong("last_direct_sent",0)/1000)
+                    .put("last_scan",settings(c).getLong("inbox_success",0)/1000)
+                    .put("battery",battery==null?-1:battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY))
+                    .put("version",c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName));
+            }
+        }catch(Exception ignored){ /* Telemetry must not block delivery. */ }
+        JSONObject r=request(c,payload);
         if(!"online".equals(r.optString("status")))throw new Failure(0,"نتیجه اتصال نامعتبر");
     }
     public static String send(Context c,String id,String sender,String body,long millis)throws Exception{

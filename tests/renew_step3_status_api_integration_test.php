@@ -92,6 +92,15 @@ step3ApiAssert('repeated poll idempotent', ($again['item']['status'] ?? '') === 
 [$wrongCode,$wrong] = $fetch('different_user','test-step3-001');
 step3ApiAssert('other account cannot access paid order', empty($wrong['ok']) && ($wrong['error'] ?? '') === 'سفارش پیدا نشد');
 
+$reservation = json_decode(file_get_contents($store), true);
+$reservation['result']['renew_outcome'] = 'reserved';
+$reservation['result']['renew_reserve_id'] = 'reserve-test';
+file_put_contents($store,json_encode($reservation));
+file_put_contents($jsonPath,json_encode([$order],JSON_UNESCAPED_UNICODE));
+[, $queued] = $fetch('step3_user','test-step3-001');
+step3ApiAssert('reserved outcome survives manual confirmation and polling',
+    ($queued['item']['renew_outcome'] ?? '') === 'reserved' && ($queued['item']['renew_reserve_id'] ?? '') === 'reserve-test');
+
 // Never claim paid based on CSV confirmation alone.
 @unlink($store);
 file_put_contents($jsonPath,json_encode([$order],JSON_UNESCAPED_UNICODE));

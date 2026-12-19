@@ -17,6 +17,14 @@ $h = static function($v){
     return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 };
 
+require_once __DIR__ . '/renew_reserve_lib.php';
+$reservations = [];
+foreach(renewReserveListForUser($user, ['reserved','activating','ambiguous','activation_failed']) as $row){
+    $key = renewReserveForLink($row['sub_link'] ?? '');
+    if($key === '') continue;
+    $reservations[$key][] = $row;
+}
+
 $activeSubs = pnvLoadUserActiveSubscriptions($user, false);
 $items = [];
 $i = 0;
@@ -32,6 +40,7 @@ foreach($activeSubs as $sub){
     $qrUrl = 'sub-qr.php?link=' . rawurlencode($link);
 
     $items[] = [
+        'reserves' => $reservations[renewReserveForLink($link)] ?? [],
         'i' => $i,
         'name' => trim((string)($sub['name'] ?? '')) !== '' ? trim((string)$sub['name']) : ('اشتراک ' . $i),
         'plan' => trim((string)($sub['plan_text'] ?? '')),
@@ -88,7 +97,7 @@ $firstOkOpen = true;
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="user_bg.css?v=5">
 <link rel="stylesheet" href="user_nav.css?v=1">
-<link rel="stylesheet" href="subscriptions_ui.css?v=17">
+<link rel="stylesheet" href="subscriptions_ui.css?v=18">
 </head>
 <body>
 <div class="box">
@@ -177,7 +186,9 @@ $visibleItems = array_values(array_filter($items, static function($it){
 
     $lifeState = $usageExpired ? 'expired' : 'active';
     $lifeTagHidden = $usageExpired ? '' : ' hidden';
-    $lifeTagText = $usageExpired ? 'منقضی شده — با تمدید فعال می‌شود' : 'منقضی شده';
+    $countReserved = count($item['reserves']);
+    $review = in_array($item['reserves'][0]['status'] ?? '', ['ambiguous','activation_failed'], true);
+    $lifeTagText = $countReserved ? 'اشتراک فعلی منقضی شده' : ($usageExpired ? 'منقضی شده — با تمدید فعال می‌شود' : 'منقضی شده');
     $badgeText = $usageExpired ? '!' : '✓';
 ?>
 <article class="<?php echo $h($chipClass); ?>" data-state="ok" data-life="<?php echo $h($lifeState); ?>" data-id="<?php echo (int)$item['i']; ?>" data-link="<?php echo $h($item['link']); ?>">
@@ -185,6 +196,10 @@ $visibleItems = array_values(array_filter($items, static function($it){
 <span class="subBadge" aria-hidden="true"><?php echo $h($badgeText); ?></span>
 <span class="subMeta">
 <span class="subName"><?php echo $h($item['name']); ?></span>
+<?php if($countReserved){ ?>
+<span class="reserveTag">این اشتراک رزرو دارد<?= $countReserved > 1 ? ' · ' . $countReserved . ' پلن' : '' ?></span>
+<span class="reserveNext"><?= $review ? 'وضعیت رزرو در انتظار بررسی است' : 'پلن بعدی ' . $h($item['reserves'][0]['plan_text'] ?? '') ?></span>
+<?php } ?>
 <span class="subLifeTag" data-life-tag<?php echo $lifeTagHidden; ?>><?php echo $h($lifeTagText); ?></span>
 </span>
 <svg class="subChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -406,7 +421,7 @@ window.__subUsageInitial = <?php echo json_encode($usageMap, JSON_UNESCAPED_UNIC
         var tag = chip.querySelector('[data-life-tag]');
         if(tag){
             tag.hidden = !expired;
-            tag.textContent = expired ? 'منقضی شده — با تمدید فعال می‌شود' : '';
+            tag.textContent = expired ? (chip.querySelector('.reserveTag') ? 'اشتراک فعلی منقضی شده' : 'منقضی شده — با تمدید فعال می‌شود') : '';
         }
         var badge = chip.querySelector('.subBadge');
         if(badge) badge.textContent = expired ? '!' : '✓';
