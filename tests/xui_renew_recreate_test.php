@@ -24,6 +24,7 @@ $tmpRoot = sys_get_temp_dir() . '/pnv_renew_test_' . getmypid();
 $csvPath = $tmpRoot . '/payments.csv';
 $configPath = $tmpRoot . '/xui_servers.json';
 $plansPath = $tmpRoot . '/plans.json';
+putenv('PNV_RENEW_RESERVE_PATH=' . $tmpRoot . '/queue.json');
 $locksDir = $tmpRoot . '/locks';
 @mkdir($locksDir, 0777, true);
 
@@ -155,6 +156,11 @@ renewRecAssert(
 $GLOBALS['xuiTestRenewLookupClient'] = static function(){
     return ['status' => 'api_error', 'error' => 'timeout'];
 };
+$repeat = xuiProvisionRenew($row);
+renewRecAssert(($repeat['renew_outcome'] ?? '') === 'reserved' && count(renewReserveLoad()) === 1,
+    'same order is idempotent while reserved');
+// Recreate tests start with a missing client and no pending delivery.
+renewRecAssert(renewReserveSave([]), 'clear isolated reservation fixture');
 $apiErr = xuiProvisionRenew($row);
 renewRecAssert(empty($apiErr['ok']) && ($apiErr['code'] ?? '') === 'api_error', 'api_error does not recreate');
 

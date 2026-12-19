@@ -7,7 +7,7 @@ import java.security.MessageDigest;
 
 public class Store extends SQLiteOpenHelper {
     private final Context context;
-    public Store(Context c) { super(c, "relay.db", null, 5); context=c.getApplicationContext(); }
+    public Store(Context c) { super(c, "relay.db", null, 6); context=c.getApplicationContext(); }
     private void diagnosticSchema(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS diagnostics (_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, sender TEXT NOT NULL, detail TEXT NOT NULL)");
         d.execSQL("CREATE TABLE IF NOT EXISTS inbox_seen (_id INTEGER PRIMARY KEY)");
@@ -15,9 +15,14 @@ public class Store extends SQLiteOpenHelper {
     public void onCreate(SQLiteDatabase d) {
         diagnosticSchema(d);
         d.execSQL("CREATE TABLE banks (_id INTEGER PRIMARY KEY, name TEXT NOT NULL, card TEXT NOT NULL, sender TEXT NOT NULL, sub INTEGER NOT NULL, keywords TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', panel_id TEXT NOT NULL DEFAULT '')");
-        d.execSQL("CREATE TABLE queue (_id INTEGER PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL, bank TEXT NOT NULL, body TEXT NOT NULL, received INTEGER NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, peer INTEGER NOT NULL DEFAULT 0, mid INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', sender TEXT NOT NULL DEFAULT '')");
+        d.execSQL("CREATE TABLE queue (_id INTEGER PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL, bank TEXT NOT NULL, body TEXT NOT NULL, received INTEGER NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, peer INTEGER NOT NULL DEFAULT 0, mid INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', sender TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0)");
     }
-    public void onUpgrade(SQLiteDatabase d,int a,int b) { diagnosticSchema(d); if(a<2){d.execSQL("ALTER TABLE queue ADD COLUMN peer INTEGER NOT NULL DEFAULT 0");d.execSQL("ALTER TABLE queue ADD COLUMN mid INTEGER NOT NULL DEFAULT 0");d.execSQL("ALTER TABLE queue ADD COLUMN error TEXT NOT NULL DEFAULT ''");} if(a<4)d.execSQL("ALTER TABLE queue ADD COLUMN sender TEXT NOT NULL DEFAULT ''"); if(a<5){d.execSQL("ALTER TABLE banks ADD COLUMN account TEXT NOT NULL DEFAULT ''");d.execSQL("ALTER TABLE banks ADD COLUMN panel_id TEXT NOT NULL DEFAULT ''");} }
+    public void onUpgrade(SQLiteDatabase d,int a,int b) {
+        if(a<6){
+            d.execSQL("ALTER TABLE queue ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
+            d.execSQL("ALTER TABLE queue ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0");
+        }
+        diagnosticSchema(d); if(a<2){d.execSQL("ALTER TABLE queue ADD COLUMN peer INTEGER NOT NULL DEFAULT 0");d.execSQL("ALTER TABLE queue ADD COLUMN mid INTEGER NOT NULL DEFAULT 0");d.execSQL("ALTER TABLE queue ADD COLUMN error TEXT NOT NULL DEFAULT ''");} if(a<4)d.execSQL("ALTER TABLE queue ADD COLUMN sender TEXT NOT NULL DEFAULT ''"); if(a<5){d.execSQL("ALTER TABLE banks ADD COLUMN account TEXT NOT NULL DEFAULT ''");d.execSQL("ALTER TABLE banks ADD COLUMN panel_id TEXT NOT NULL DEFAULT ''");} }
     // Import bank metadata only; never import or replay financial messages.
     public void syncBank(org.json.JSONObject bank,long preferredId)throws Exception{
         String id=bank.getString("id"), name=bank.getString("name"), sender=bank.getString("sender"), account=bank.getString("account"), card=bank.getString("card");

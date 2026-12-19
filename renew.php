@@ -317,7 +317,7 @@ text-decoration:none;
 <span class="resultSuccessTick" aria-hidden="true">✅</span>
 <div class="resultSuccessText">
 <strong id="resultSuccessTitle">تمدید با موفقیت انجام شد</strong>
-<span id="resultSuccessDetail">لینک و QR آماده است</span>
+<span id="resultSuccessDetail" style="font-size:13px;line-height:1.9;color:#d1fae5">لینک و QR آماده است</span>
 </div>
 </div>
 <div class="resultPlanSummary planSummary is-visible">
@@ -1003,6 +1003,13 @@ function fillResult(item){
     const successTitle = document.getElementById('resultSuccessTitle');
     const successDetail = document.getElementById('resultSuccessDetail');
     const renewMsg = String(item.user_renew_message || '').trim();
+    if(item.renew_outcome === 'reserved'){
+        if(successTitle) successTitle.textContent = 'پرداخت تایید شد و پلن شما رزرو شد';
+        if(successDetail) successDetail.textContent = item.queued_behind
+            ? 'این اشتراک از قبل رزرو دارد. پلن جدید به انتهای صف اضافه شد. پلن‌ها به ترتیب خرید و پس از پایان حجم یا زمان پلن قبلی به‌صورت خودکار فعال می‌شوند.'
+            : 'چون اشتراک شما هنوز فعال است، پلن جدید برایتان رزرو شد. به محض اینکه حجم یا زمان اشتراک فعلی تمام شود، پلن جدید به‌صورت خودکار فعال می‌شود. نیازی به تمدید دوباره نیست.';
+        return;
+    }
     if(successTitle){
         successTitle.textContent = renewMsg !== '' ? renewMsg : 'تمدید با موفقیت انجام شد';
     }

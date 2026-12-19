@@ -3597,8 +3597,40 @@ if(!function_exists('xuiConfigPath')){
             ];
         }
 
+        require_once __DIR__ . '/renew_reserve_lib.php';
+        $lock = renewReserveClientLock($parsed['host'], $parsed['sub_id']);
+        if(!$lock){
+            return ['ok' => false, 'code' => 'client_locked', 'error' => 'قفل تمدید در دسترس نیست'];
+        }
+        try{
+            return xuiProvisionRenewLocked($paymentRow, $parsed, $subLink, $server, $config, $planText, $gb, $days);
+        }finally{
+            fclose($lock);
+        }
+    }
+
+    function xuiProvisionRenewLocked($paymentRow, $parsed, $subLink, $server, $config, $planText, $gb, $days){
+        $hasQueue = false;
+        if($days > 0){
+            $items = renewReserveLoad();
+            if(!is_array($items)){
+                return ['ok' => false, 'code' => 'queue_corrupt', 'error' => 'خواندن صف رزرو ناموفق بود'];
+            }
+            $key = xuiPaymentRowProvisionKey($paymentRow);
+            foreach($items as $item){
+                if(strcasecmp($item['server_host'] ?? '', $parsed['host']) !== 0
+                    || ($item['sub_id'] ?? '') !== $parsed['sub_id']) continue;
+                if($key !== '' && ($item['provision_key'] ?? '') === $key){
+                    return renewReserveBuildPaymentSuccess($item, $subLink);
+                }
+                if(($item['status'] ?? '') !== 'activated') $hasQueue = true;
+            }
+        }
         $lookup = xuiRenewLookupClient($server, $parsed['sub_id'], $subLink);
 
+        if($hasQueue && ($lookup['status'] ?? '') !== 'found'){
+            return ['ok' => false, 'code' => 'queue_pending', 'error' => 'ابتدا وضعیت اشتراک رزروشده باید بررسی شود'];
+        }
         if(($lookup['status'] ?? '') === 'api_error'){
             return [
                 'ok' => false,
@@ -3622,6 +3654,7 @@ if(!function_exists('xuiConfigPath')){
             $runtime = xuiRenewAnalyzeRuntimeState($server, $client, $subLink);
             // The policy depends on the purchased plan, not the current client's duration.
             $action = renewReserveDecideAction($runtime, $days);
+            if($hasQueue) $action = 'reserve';
 
             if($action === 'ambiguous'){
                 return [
@@ -3661,7 +3694,7 @@ if(!function_exists('xuiConfigPath')){
                     ];
                 }
 
-                $reservation = renewReserveCreateFromPayment($paymentRow, $parsed, $server, $gb, $days, $planText);
+                $reservation = renewReserveCreateFromPayment($paymentRow, $parsed, $server, $gb, $days, $planText, $hasQueue);
 
                 if(!is_array($reservation)){
                     return [

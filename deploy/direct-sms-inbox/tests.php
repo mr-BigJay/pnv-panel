@@ -8,6 +8,8 @@ expect(strlen($key)===64&&dsAuth($s,$key)&&!str_contains(json_encode($s),$key),'
 expect(dsAccept($s,str_repeat('f',64),$p,$now)[0]===401&&count($s['messages'])===0,'wrong key rejected');
 expect(dsAccept($s,$key,['type'=>'test'],$now)[1]['status']==='test_ok'&&count($s['messages'])===0,'nonfinancial test');
 expect(dsAccept($s,$key,['type'=>'heartbeat'],$now)[1]['status']==='online'&&count($s['messages'])===0,'heartbeat');
+dsAccept($s,$key,['type'=>'heartbeat','health'=>['pending'=>2,'version'=>'0.9.3-direct','body'=>'ignored','recovery'=>true]],$now);
+expect($s['health']['pending']===2&&$s['health']['recovery']&&!isset($s['health']['body'])&&!$s['messages'],'health uses allowlisted counters only');
 expect(dsAccept($s,$key,$p,$now)[1]['status']==='received'&&$s['messages'][0]['amount']===998190,'sample deposit and ignore balance');
 expect(dsAccept($s,$key,$p,$now)[1]['status']==='duplicate'&&count($s['messages'])===1,'retry same event id');
 $q=$p;$q['event_id']=str_repeat('b',64);

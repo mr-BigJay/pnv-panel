@@ -107,10 +107,11 @@ public class SendJob extends JobService {
    // HTTP retries use the same event id; the server acknowledges duplicates without re-inserting.
    db.getWritableDatabase().execSQL("UPDATE queue SET status='pending' WHERE target=? AND status='sending'",new Object[]{DirectRelay.TARGET});
    db.getWritableDatabase().execSQL("UPDATE queue SET status='awaiting_connection' WHERE target=? AND status='pending' AND received<?",new Object[]{DirectRelay.TARGET,p.getLong("direct_since",Long.MAX_VALUE)});
+   boolean changed=false;
    for(int i=0;i<20&&!stopped&&DirectRelay.ready(this)&&p.getBoolean("enabled",false);i++){
-    long row,received;String id,sender,body;
-    try(Cursor c=db.getReadableDatabase().rawQuery("SELECT _id,fingerprint,sender,body,received FROM queue WHERE target=? AND status='pending' ORDER BY _id LIMIT 1",new String[]{DirectRelay.TARGET})){
-     if(!c.moveToFirst())return;row=c.getLong(0);id=c.getString(1);sender=c.getString(2);body=c.getString(3);received=c.getLong(4);
+    long row,received;int failures;String id,sender,body;
+    try(Cursor c=db.getReadableDatabase().rawQuery("SELECT _id,fingerprint,sender,body,received,attempts FROM queue WHERE target=? AND status='pending' AND retry_at<=? ORDER BY _id LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(System.currentTimeMillis())})){
+     if(!c.moveToFirst())break;row=c.getLong(0);id=c.getString(1);sender=c.getString(2);body=c.getString(3);received=c.getLong(4);failures=c.getInt(5);
     }
     ContentValues v=new ContentValues();v.put("status","sending");
     if(db.getWritableDatabase().update("queue",v,"_id=? AND status='pending'",new String[]{""+row})!=1)continue;
@@ -123,8 +124,20 @@ public class SendJob extends JobService {
       if(code==401)p.edit().putBoolean("direct_tested",false).putBoolean("direct_auto",false).apply();
      }
     }
-    v=new ContentValues();v.put("status",status);v.put("error",error);db.getWritableDatabase().update("queue",v,"_id=? AND status='sending'",new String[]{""+row});
-    if(status.equals("pending"))return;
+    v=new ContentValues();
+    v.put("status",status);
+    v.put("error",error);
+    if(status.equals("pending")){
+     v.put("attempts",failures+1);
+     v.put("retry_at",System.currentTimeMillis()+RelayScheduleRules.retryDelay(failures+1));
+    }else if(status.equals("sent")){
+     p.edit().putLong("last_direct_sent",System.currentTimeMillis()).remove("direct_error").apply();
+    }
+    db.getWritableDatabase().update("queue",v,"_id=? AND status='sending'",new String[]{""+row});
+    changed=true;
+   }
+   if(changed&&!stopped&&DirectRelay.ready(this)){
+    try{DirectRelay.heartbeat(this);}catch(Exception ignored){ /* Next periodic run refreshes health. */ }
    }
   }
  }

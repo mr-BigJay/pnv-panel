@@ -28,6 +28,7 @@ function dsState(callable $fn, bool $write=true, string $dir=PNV_SMS_DIR): mixed
     }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
 function dsPair(array &$s,int $now): string{
+    unset($s['health']);
     $key=bin2hex(random_bytes(32));
     $s['report_since']=(int)($s['report_since']??$s['device']['issued_at']??$now);
     $s['device']=['hash'=>hash('sha256',$key),'issued_at'=>$now];
@@ -105,6 +106,17 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
     if($type==='test'||$type==='heartbeat'){
         $s['last_contact']=$now;
         if($type==='test')$s['last_test']=$now;
+        if($type==='heartbeat' && is_array($p['health']??null)){
+            $h=$p['health'];
+            $safe=['at'=>$now];
+            foreach(['pending','rejected','oldest','last_sent','last_scan'] as $field){
+                $safe[$field]=is_int($h[$field]??null)?max(0,min($now,$h[$field])):0;
+            }
+            $safe['battery']=is_int($h['battery']??null)?max(-1,min(100,$h['battery'])):-1;
+            $safe['version']=is_string($h['version']??null)&&preg_match('/^[0-9a-zA-Z.-]{1,32}$/D',$h['version'])?$h['version']:'?';
+            foreach(['recovery','auto'] as $field)$safe[$field]=($h[$field]??false)===true;
+            $s['health']=$safe;
+        }
         return dsReply(200,['ok'=>true,'status'=>$type==='test'?'test_ok':'online','server_time'=>$now,'mode'=>'review_only']);
     }
     if(in_array($type,['bank_register','bank_list'],true)){

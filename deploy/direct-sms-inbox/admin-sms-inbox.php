@@ -90,6 +90,15 @@ function dsCandidates(array $orders,array $m): array {
 </article><?php endforeach;?>
 </div><div class="pager"><?php if($page>1):?><a class="btn" href="?tab=inbox&amp;p=<?=$page-1?>">قبلی</a><?php endif;?><span class="muted">صفحه <?=$page?> از <?=$totalPages?></span><?php if($page<$totalPages):?><a class="btn" href="?tab=inbox&amp;p=<?=$page+1?>">بعدی</a><?php endif;?></div>
 <?php elseif($tab==='device'):?>
+<?php if($device && isset($snapshot['health'])){ $health=$snapshot['health']; ?>
+<div class="card" dir="rtl">
+<h2>آخرین گزارش گوشی · <?=dsE($health['version'])?></h2>
+<div>زمان گزارش <?=dsE(dsDate($health['at']))?> · باتری <?=$health['battery']<0?'نامشخص':(int)$health['battery'].'٪'?></div>
+<div>ارسال خودکار <?=$health['auto']?'فعال':'خاموش'?> · بازیابی صندوق <?=$health['recovery']?'فعال':'خاموش'?></div>
+<div>منتظر ارسال <?=(int)$health['pending']?> · ردشده از زمان اتصال <?=(int)$health['rejected']?></div>
+<div>آخرین ارسال موفق <?=dsE(dsDate($health['last_sent']))?> · آخرین بررسی موفق صندوق <?=dsE(dsDate($health['last_scan']))?></div>
+</div>
+<?php } ?>
 <div class="grid"><div class="card"><h2>وضعیت اتصال</h2><div class="<?=$online?'good':'warn'?>"><?=$online?'ارتباط اخیر موفق':($device?'اتصال نیازمند تست':'کلید صادر نشده')?></div><div class="muted">آخرین تماس: <?=dsE(dsDate($snapshot['last_contact']))?></div></div><div class="card"><h2>تست گوشی</h2><div class="muted"><?=dsE(dsDate($snapshot['last_test']))?></div><div class="muted">تست غیرمالی؛ مستقل از پیامک واقعی</div></div><div class="card"><h2>فرستنده‌های مجاز</h2><strong><?=count($allowedSenders)?> فرستنده</strong><div class="muted" style="overflow-wrap:anywhere"><?=dsE(implode(' · ',array_map('strtoupper',$allowedSenders)))?></div></div></div>
 <section class="card" style="margin-top:12px"><h2>اتصال امن BankRelay Direct</h2><p class="muted">نشانی ثابت: <code>https://panel.ticketin.ir/sms-direct-ingest.php</code></p><p class="muted">کلید اختصاصی فقط یک‌بار در زمان ایجاد نمایش داده می‌شود. صدور کلید جدید، کلید قبلی را لغو می‌کند. پیام‌های قبل از صدور کلید پذیرفته نمی‌شوند.</p>
 <?php if($token!==null):?><label for="pairKey">کلید اتصال (محرمانه)</label><input id="pairKey" readonly value="<?=dsE($token)?>" autocomplete="off" spellcheck="false"><p class="warn">کلید را در پیام یا تصویر منتشر نکنید.</p><?php endif;?>

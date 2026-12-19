@@ -98,6 +98,46 @@ cronTestAssert('second queue pass does not re-apply', ($s2['activated'] ?? 0) ==
 cronTestAssert('cron script exists', is_file(__DIR__ . '/../scripts/renew_reserve_cron.php'));
 cronTestAssert('inspect script exists', is_file(__DIR__ . '/../scripts/renew_reserve_inspect.php'));
 
+// A temporary outage after a verified reset must not replay the POST.
+$originalLookup = $GLOBALS['xuiTestRenewLookupClient'];
+$lookupCount = 0;
+$GLOBALS['xuiTestRenewLookupClient'] = static function($server,$subId) use (&$lookupCount,$originalLookup){
+    if(++$lookupCount === 2) return ['status'=>'api_error'];
+    return $originalLookup($server,$subId);
+};
+$GLOBALS['xuiTestApplyRenewPlanAbsolute'] = static function() use (&$applyCalls){
+    $applyCalls++;
+    return ['ok'=>true, 'traffic_reset_verified'=>true,'verified_used_bytes'=>0];
+};
+renewReserveSave([array_merge($after[0],['id'=>'recovery','status'=>'reserved'])]);
+$first = renewReserveProcessQueue();
+cronTestAssert('outage holds verified operation', $first['failed']===1 && renewReserveLoad()[0]['status']==='activating');
+$GLOBALS['renewReserveTestNow'] = time()+300;
+$retry = renewReserveProcessQueue();
+cronTestAssert('verified reset finalized without second write', $retry['activated']===1 && $applyCalls===2);
+unset($GLOBALS['renewReserveTestNow']);
+$rows = [];
+for($i=0; $i<45; $i++){
+    $rows[] = array_merge($after[0], ['id'=>'q'.$i, 'queue_key'=>'q'.$i, 'sub_id'=>'sub'.$i,
+        'status'=>'reserved','last_check_at'=>0,'reserved_at'=>time()-100+$i]);
+}
+renewReserveSave($rows);
+$GLOBALS['xuiTestRenewRuntimeState'] = ['ambiguous'=>false,'should_activate_now'=>false];
+for($i=0;$i<3;$i++){
+    $GLOBALS['renewReserveTestNow'] = time() + $i*60;
+    $report = renewReserveProcessQueue(20);
+    cronTestAssert('20 checks per pass', $report['processed']===20 && $report['unchecked']===25);
+}
+cronTestAssert('45 queues checked within three runs', !array_filter(renewReserveLoad(),fn($r)=>empty($r['last_check_at'])));
+cronTestAssert('host and port normalization, case-sensitive subscription',
+    renewReserveForLink('https://VIP4.example.com:2096/sub/Abc/') === renewReserveForLink('https://vip4.example.com/sub/Abc')
+    && renewReserveForLink('https://vip4.example.com/sub/ABC') !== renewReserveForLink('https://vip4.example.com/sub/Abc'));
+$lock = renewReserveClientLock('vip4.example.com','sub0');
+cronTestAssert('shared subscription lock', (renewReserveActivateOne($rows[0])['reason'] ?? '') === 'client_locked');
+fclose($lock);
+file_put_contents(getenv('PNV_RENEW_RESERVE_PATH'), '{');
+cronTestAssert('corrupt storage is not a successful empty run', renewReserveProcessQueue()['failed']===1);
+
 unset(
     $GLOBALS['xuiTestRenewRuntimeState'],
     $GLOBALS['xuiTestRenewLookupClient'],

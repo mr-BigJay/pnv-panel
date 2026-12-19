@@ -122,6 +122,14 @@ $GLOBALS['xuiTestRenewLookupClient'] = static function($s, $id) use (&$absoluteC
         ],
     ];
 };
+$queuedRow = $row1b;
+$queuedRow[3] = 'INC-queued';
+$queuedRow[8] = 1701999;
+$queued = xuiProvisionRenew($queuedRow);
+incTimedAssert(($queued['renew_outcome'] ?? '') === 'reserved' && !empty($queued['queued_behind']) && count(renewReserveLoad()) === 2
+    && $absoluteCalls1b === 0, 'new purchase cannot overtake a pending reservation');
+// The remaining immediate-activation fixtures require an empty subscription queue.
+incTimedAssert(renewReserveSave([]), 'reset isolated queue');
 $okRenew = xuiProvisionRenew($row1b);
 incTimedAssert(!empty($okRenew['ok']) && ($okRenew['renew_outcome'] ?? '') === 'renewed'
     && $absoluteCalls1b === 1,

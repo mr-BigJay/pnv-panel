@@ -1548,6 +1548,7 @@ if(!function_exists('instantPayPath')){
 
         if($outcome !== ''){
             $item['renew_outcome'] = $outcome;
+            $item['queued_behind'] = !empty($result['queued_behind']);
         }
 
         $reserveId = trim((string)($result['renew_reserve_id'] ?? ''));
@@ -1617,6 +1618,7 @@ if(!function_exists('instantPayPath')){
             'message' => $item['message'] ?? '',
             'user_renew_message' => $item['user_renew_message'] ?? '',
             'renew_outcome' => $item['renew_outcome'] ?? '',
+            'queued_behind' => !empty($item['queued_behind']),
             'renew_reserve_id' => $item['renew_reserve_id'] ?? '',
             'payment_received_at' => intval($item['payment_received_at'] ?? 0),
             'provision_failed_at' => intval($item['provision_failed_at'] ?? 0),

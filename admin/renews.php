@@ -808,6 +808,21 @@ flex:0 0 20px;
 <div class="box renewsPage">
 
 <h2>لیست تمدید ها</h2>
+<?php
+$healthPath = xuiLocksDir() . '/renew_health.json';
+$worker = is_file($healthPath) ? json_decode(file_get_contents($healthPath), true) : null;
+$stats = $worker['summary'] ?? [];
+$stale = time() - intval($worker['checked_at'] ?? 0) > 300;
+?>
+<div class="renewCard" dir="rtl">
+<strong><?= !$worker ? 'گزارش صف رزرو هنوز ثبت نشده' : ($stale ? 'بیش از ۵ دقیقه از آخرین اجرای صف گذشته' : (empty($worker['ok']) ? 'صف رزرو نیاز به بررسی دارد' : 'صف رزرو در حال اجراست')) ?></strong>
+<?php if($worker){ ?>
+<div>آخرین اجرای موفق <?= empty($worker['last_success']) ? 'ثبت نشده' : date('Y-m-d H:i:s', $worker['last_success']) ?></div>
+<?php if(isset($stats['error'])){ ?>خواندن صف رزرو ناموفق بود<?php }else{ ?>
+<div>ابتدای اجرا · در انتظار <?= (int)$stats['waiting'] ?> · نیازمند بررسی <?= (int)$stats['manual_review'] ?> · بیشترین فاصله از بررسی قبلی <?= (int)ceil($stats['oldest_check_age']/60) ?> دقیقه</div>
+<div>بررسی شده <?= (int)$stats['processed'] ?> · فعال شده <?= (int)$stats['activated'] ?> · باقی‌مانده این نوبت <?= (int)$stats['unchecked'] ?> · خطا <?= (int)$stats['failed'] ?> · خطای ارتباط <?= (int)$stats['api_errors'] ?></div>
+<?php } } ?>
+</div>
 
 <div class="renewList">
 

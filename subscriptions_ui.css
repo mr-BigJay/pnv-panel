@@ -652,3 +652,6 @@ width:100%;
 .topBar .pageIcon{width:36px;height:36px;border-radius:12px}
 .topBar .pageIcon svg{width:19px;height:19px}
 }
+
+.subMeta .reserveTag{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:12px;background:#133e36;color:#9af7ce;font-size:12px;font-weight:700}
+.subMeta .reserveNext{display:block;color:#cbd5e1;font-size:12px;line-height:1.8;overflow-wrap:anywhere}

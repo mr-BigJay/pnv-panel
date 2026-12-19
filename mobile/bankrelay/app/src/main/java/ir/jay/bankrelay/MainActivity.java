@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private void home() {
         screen("پیام‌رسان واریز");
-        label(DirectRelay.mode(this)?"نسخه ۰٫۹٫۲ Direct — ثبت و همگام‌سازی بانک‌ها\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
+        label(DirectRelay.mode(this)?"نسخه ۰٫۹٫۳ Direct — ثبت و همگام‌سازی بانک‌ها\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
         Switch active = new Switch(this); active.setText("دریافت پیامک بانک‌های ثبت‌شده");
         active.setChecked(prefs.getBoolean("enabled",false)); page.addView(active);
         active.setOnCheckedChangeListener((v,on) -> {
@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
         label("مجوز دریافت: "+(checkSelfPermission(Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED?"دارد":"ندارد")+
           "\nمجوز خواندن صندوق: "+(checkSelfPermission(Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED?"دارد":"ندارد")+
           "\nدریافت: "+(prefs.getBoolean("enabled",false)?"روشن":"خاموش")+
-          " | ارسال خودکار: "+(prefs.getBoolean("auto",false)?"روشن":"خاموش"),16);
+          " | ارسال خودکار: "+((DirectRelay.mode(this)?DirectRelay.ready(this):prefs.getBoolean("auto",false))?"روشن":"خاموش"),16);
         button("عیب‌یابی کامل (Diagnose)",this::diagnose);
         label("آخرین بررسی صندوق: "+prefs.getString("last_recovery_result","هنوز نتیجه‌ای ذخیره نشده")+"\nمبدأ بازیابی: "+android.text.format.DateFormat.format("yyyy/MM/dd HH:mm:ss",prefs.getLong("recovery_since",System.currentTimeMillis())),14);
         button("دادن مجوز پیامک",()->requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS,Manifest.permission.READ_SMS},12));
