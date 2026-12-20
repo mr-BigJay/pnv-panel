@@ -394,7 +394,17 @@ if(!function_exists('profileUsersPath')){
         profileSaveUsers($users);
 
         profileUpdateCsvUsername(__DIR__ . '/invoices/payments.csv', $oldUsername, $newUsername);
-        profileUpdateJsonUsername(__DIR__ . '/db/support.json', $oldUsername, $newUsername, 'user');
+        require_once __DIR__.'/support_store.php';
+        $chatFile = __DIR__.'/db/support.json';
+        if (is_file($chatFile)) {
+            $chatGuard = chatLock($chatFile);
+            $tickets = chatRead($chatFile);
+            foreach ($tickets as $i=>$t) {
+                if (strcasecmp(trim($t['user']),$oldUsername)===0) $tickets[$i]['user']=$newUsername;
+            }
+            chatCommit($chatFile,$tickets);
+            unset($chatGuard);
+        }
         profileUpdateJsonUsername(__DIR__ . '/db/instant_payments.json', $oldUsername, $newUsername, 'user');
         profileUpdateCouponOwners($oldUsername, $newUsername);
         profileUpdateClearedSubsKey($oldUsername, $newUsername);

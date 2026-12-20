@@ -336,22 +336,13 @@ if(!function_exists('telegramConfigPath')){
     }
 
     function telegramLoadSupport(){
-        $file = telegramSupportPath();
-
-        if(!file_exists($file)){
-            return [];
-        }
-
-        $data = json_decode(file_get_contents($file), true);
-        return is_array($data) ? $data : [];
+        require_once __DIR__.'/support_store.php';
+        return chatRead(telegramSupportPath());
     }
 
     function telegramSaveSupport($data){
-        file_put_contents(
-            telegramSupportPath(),
-            json_encode(array_values($data), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT),
-            LOCK_EX
-        );
+        require_once __DIR__.'/support_store.php';
+        chatCommit(telegramSupportPath(),$data);
     }
 
     function telegramFindTicketIndex($data, $username){
@@ -1558,6 +1549,8 @@ if(!function_exists('telegramConfigPath')){
     }
 
     function telegramMarkSeenByAdmin($username){
+        require_once __DIR__.'/support_store.php';
+        $lock = chatLock(telegramSupportPath());
         $data = telegramLoadSupport();
         $index = telegramFindTicketIndex($data, $username);
 
@@ -1588,6 +1581,8 @@ if(!function_exists('telegramConfigPath')){
             return ['ok' => false, 'error' => 'متن پاسخ خالی است'];
         }
 
+        require_once __DIR__.'/support_store.php';
+        $lock = chatLock(telegramSupportPath());
         $data = telegramLoadSupport();
         $index = telegramFindTicketIndex($data, $username);
 

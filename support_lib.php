@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/pnv_date_bootstrap.php';
 
+require_once __DIR__ . '/support_store.php';
+
 if(!function_exists('supportLoad')){
 
     function supportIsEmbeddedRequest(){
@@ -12,60 +14,11 @@ if(!function_exists('supportLoad')){
     }
 
     function supportLoad($file){
-
-        if(!file_exists($file)){
-            supportSave($file, []);
-            return [];
-        }
-
-        $fp = fopen($file, 'c+');
-
-        if(!$fp){
-            return [];
-        }
-
-        flock($fp, LOCK_SH);
-
-        $content = stream_get_contents($fp);
-
-        flock($fp, LOCK_UN);
-        fclose($fp);
-
-        $data = json_decode($content, true);
-
-        return is_array($data) ? $data : [];
-
+        return chatRead($file);
     }
 
     function supportSave($file, $data){
-
-        $dir = dirname($file);
-
-        if(!is_dir($dir)){
-            mkdir($dir, 0755, true);
-        }
-
-        $json = json_encode(
-            $data,
-            JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
-        );
-
-        $fp = fopen($file, 'c+');
-
-        if(!$fp){
-            return false;
-        }
-
-        flock($fp, LOCK_EX);
-        ftruncate($fp, 0);
-        rewind($fp);
-        fwrite($fp, $json);
-        fflush($fp);
-        flock($fp, LOCK_UN);
-        fclose($fp);
-
-        return true;
-
+        return chatCommit($file,$data);
     }
 
     function supportCsrfToken(){
@@ -460,7 +413,7 @@ if(!function_exists('supportLoad')){
             }
         }
 
-        $filename = time() . rand(1000, 9999) . '.' . $ext;
+        $filename = bin2hex(random_bytes(16)) . '.' . $detected;
         $savePath = rtrim($uploadDir, '/') . '/' . $filename;
 
         if(!move_uploaded_file($tmp, $savePath)){
@@ -918,6 +871,7 @@ if(!function_exists('supportLoad')){
 
     function supportProcessAdminActions($file, $embedded = false){
 
+        if(!empty($_POST)) $lock = chatLock($file);
         $data = supportLoad($file);
         $redirect = null;
         $error = null;
@@ -1014,7 +968,7 @@ if(!function_exists('supportLoad')){
                         }
 
                         $meta = supportMessageMeta();
-                        $replyTo = supportBuildReplyPreview($data, $_POST['reply_to'] ?? '');
+                        $replyTo = supportBuildReplyPreview(array_filter($data, static fn($t)=>$t['user'] === $user), $_POST['reply_to'] ?? '');
 
                         $row = [
                             'id' => uniqid(),
@@ -1047,6 +1001,7 @@ if(!function_exists('supportLoad')){
 
         if(
             $redirect === null
+            && !empty($_POST)
             && isset($_GET['user'])
             && ($_GET['user'] ?? '') !== ''
         ){
@@ -1067,6 +1022,7 @@ if(!function_exists('supportLoad')){
 
     function supportProcessUserActions($file, $username){
 
+        if(!empty($_POST)) $lock = chatLock($file);
         $data = supportLoad($file);
         $redirect = 'support.php';
         $error = null;
@@ -1179,7 +1135,7 @@ if(!function_exists('supportLoad')){
                 }
                 else{
                     $meta = supportMessageMeta();
-                    $replyTo = supportBuildReplyPreview($data, $_POST['reply_to'] ?? '');
+                    $replyTo = supportBuildReplyPreview(array_filter($data, static fn($t)=>$t['user'] === $username), $_POST['reply_to'] ?? '');
 
                     $newmsg = [
                         'id' => uniqid(),
@@ -1212,6 +1168,7 @@ if(!function_exists('supportLoad')){
                     }
 
                     supportSave($file, $data);
+                    unset($lock);
                     supportNotifyTelegramAdmins($username, $newmsg);
                     header('Location: support.php');
                     exit;
@@ -1221,7 +1178,7 @@ if(!function_exists('supportLoad')){
 
         }
 
-        if(supportMarkSeenByUser($data, $username)){
+        if(!empty($_POST) && supportMarkSeenByUser($data, $username)){
             supportSave($file, $data);
         }
 
