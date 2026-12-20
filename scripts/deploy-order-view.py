@@ -78,7 +78,7 @@ def update(rel,data):
     s=s.replace('$payWhen = pnvFormatPaymentRowDateTime($p);','$payWhen = pnvOrderClock($p);')
     start='<div class="'+kind+'ColPlan">'
     line='<span class="'+kind+'PlanLine">'
-    require(s.count(start)==1 and s.count(line)==1,'card '+rel)
+    require(s.count(start)==1 and s.count(line+'<?php echo htmlspecialchars($planLine,')==1,'card '+rel)
     a=s.index(start)+len(start)
     b=s.index(line,a)
     c=s.index('</span>',b)+7
