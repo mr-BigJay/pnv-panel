@@ -1,0 +1,238 @@
+@font-face{font-family:PNVAdmin;src:url(Vazirmatn.ttf) format('truetype');font-weight:100 900;font-display:swap}
+body.pnvUI{
+    --bg:#091221;--panel:#131f32;--tile:#19283e;--line:#2a3c55;--text:#f4f8ff;
+    --muted:#a6bad3;--accent:#398bff;--green:#69e3bf;--amber:#ffce72;
+    color-scheme:dark;background:var(--bg)!important;color:var(--text);margin:0;
+    font:400 14px/1.7 PNVAdmin,Tahoma,sans-serif!important;
+}
+.pnvUI :is(h1,h2,h3,h4,label,input,select,button,textarea,a,table,.statSplitValue,.campaignCardTitle,.statusIcon,.userCard,.supportPage){
+    font-family:PNVAdmin,Tahoma,sans-serif!important;letter-spacing:normal
+}
+.pnvUI :is(h1,h2,h3){color:var(--text);font-weight:800!important;line-height:1.55}
+.pnvUI :is(h1,h2){font-size:clamp(20px,3vw,26px)!important;margin:0 0 18px}
+.pnvUI :focus-visible{outline:3px solid #78bcff;outline-offset:3px}
+.pnvUI :is(button,a,summary){-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.pnvUI :is(button,select,summary){cursor:pointer}
+.pnvUI :is(button,input,select,textarea,a){box-sizing:border-box}
+.pnvUI :is(button,a):active{filter:brightness(.92)}
+.pnvUI :is(button,input):disabled{cursor:default;opacity:.62}
+.pnvUI :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=range],[type=color],[type=submit]),textarea,select){
+    background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;
+    min-height:44px;padding:10px 12px;max-width:100%;font-size:16px
+}
+.pnvUI :is(input,textarea)::placeholder{color:var(--muted)}
+.pnvUI :is(input[type=checkbox],input[type=radio]){accent-color:var(--accent)}
+.pnvUI :is(form button[type=submit],form button:not([type]),input[type=submit]):not(.red,.redBtn,.delete,.danger,.warn,.is-danger,.msgIconBtn,[class*=Danger],[name*=delete],[name*=remove]){
+    background:#146ae4;color:#fff;border:0;border-radius:12px;min-height:44px;padding:10px 18px;font-weight:700
+}
+.pnvUI :is(.red,.delete,.danger){color:#ffd4da;background:#6c2336;border-radius:10px}
+.pnvUI :is(.box,.card,.campaignCard,.setupCard,.statSplitCard,.bankPanel,.userCard,.campaignItem,.serverCard){
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:none;
+    color:var(--text);min-width:0;box-sizing:border-box;overflow-wrap:anywhere
+}
+.pnvUI :is(.box,.card,.campaignCard,.bankPanel){padding:clamp(14px,2.1vw,26px)}
+.pnvUI :is(.note,.hint,.lead,.sub,.setupDesc,.bankHint,.campaignItemMeta,.statSplitLabel){color:var(--muted);line-height:1.9}
+.pnvUI :is(.msg,.payAlertOk,.bankOK){border-radius:12px;color:var(--green);background:#103634;padding:12px}
+.pnvUI :is(.err,.error,.payAlertErr,.bankError){border-radius:12px;color:#ffafbb;background:#431f31;padding:12px}
+.pnvUI :is(.tablebox,.tableWrap,.box:has(>table)){overflow-x:auto}
+.pnvUI table:not(.payTable) th{background:var(--tile);color:#bfdaff;white-space:nowrap}
+.pnvUI table:not(.payTable) :is(td,th){border-color:var(--line);padding:12px 10px}
+.pnvUI table tr:hover td{background:#80bfff08}
+.pnvUI.pnvReady:not(.adminPageSupport){
+    box-sizing:border-box;padding:28px 28px 44px 28px;padding-right:284px;min-height:100dvh
+}
+.pnvUI.pnvReady > :is(.content:not(.content-support),.page,.container,.layout,.campaignShell,.box){
+    width:100%;max-width:1240px;min-width:0;margin:0 auto;box-sizing:border-box
+}
+.pnvUI.pnvReady > .content:not(.content-support){padding:0!important}
+.pnvUI.pnvReady > :is(.sidebar,.adminSidebarOverlay,.adminMenuBtn,.adminBottomNav,.adminQuickNav),
+.pnvUI.pnvReady .adminMoreSheet,.pnvUI.pnvReady .adminQuickNav,.pnvUI.pnvReady .adminBottomNav{display:none!important}
+.pnvUI.pnvReady .content-support{margin-right:256px}
+.pnvUI :is(.msgSidebar,.msgHeader,.supportSendbox,.msgSidebarHead,.msgConv){background:var(--panel);border-color:var(--line)}
+.pnvUI .msgConv.active{background:#173961}
+.pnvUI .supportMessages{background:var(--bg)}
+.pnvUI .pnvRail,.pnvUI .pnvDock,.pnvUI .pnvSheet{box-sizing:border-box;background:#0e192a;color:var(--text)}
+.pnvUI > .pnvRail{
+    position:fixed;inset:0 0 0 auto;overflow-y:auto;width:256px;border-left:1px solid var(--line);
+    padding:20px 14px;z-index:32;scrollbar-width:thin;scrollbar-color:#324862 transparent
+}
+.pnvUI .pnvBrand{display:flex;align-items:center;font-size:19px;font-weight:850;gap:12px;padding:6px 12px}
+.pnvUI :is(.pnvBrand,.pnvLink,.pnvClose,.pnvHealth,.pnvSearch) svg{
+    width:21px;height:21px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;
+    fill:none;stroke-linejoin:round;flex:none
+}
+.pnvUI .pnvBrand>svg{color:#60acff}
+.pnvUI .pnvRail small{display:block;color:#92abc9;font-size:12px;padding:18px 12px 6px}
+.pnvUI .pnvLink{
+    display:flex;align-items:center;gap:11px;min-height:46px;color:#c5d4eb;font-size:14px;
+    border:0;background:transparent;padding:10px 12px;margin:2px 0;border-radius:12px;
+    text-decoration:none;font-weight:550;position:relative
+}
+.pnvUI .pnvLink:hover{background:#1b2b42}
+.pnvUI .pnvLink:is([aria-current],.selected){background:#133667;color:#8dc6ff}
+.pnvUI .pnvLink[data-section=logout]{color:#ff9daf}
+.pnvUI .pnvLink b{margin-inline-start:auto;background:#265ab0;color:#fff;border-radius:20px;padding:1px 7px;font-size:12px}
+.pnvUI .pnvDock{display:none}
+.pnvUI .pnvSheet{
+    width:min(100%,520px);border:1px solid var(--line);max-height:82dvh;margin:auto auto 0;
+    padding:0 16px calc(16px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;overscroll-behavior:contain
+}
+.pnvUI .pnvSheet::backdrop{background:#020916ae;backdrop-filter:blur(4px)}
+.pnvUI:has(.pnvSheet[open]){overflow:hidden}
+.pnvUI .pnvSheet .pnvBrand{position:sticky;top:0;background:#0e192a;z-index:1}
+.pnvUI .pnvClose{margin:0 auto 0 0;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:12px;background:var(--tile);color:white}
+.pnvUI.pnvLogin{display:grid;place-items:center;min-height:100dvh;height:auto;padding:16px;box-sizing:border-box}
+.pnvUI.pnvLogin>.box{width:min(100%,400px);margin:0;padding:28px}
+.pnvUI.pnvLogin :is(input,button){width:100%;margin:6px 0}
+.pnvUI .pnvTop{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.pnvUI .pnvTop h1{margin:0}
+.pnvUI .pnvTop a{background:#153660;color:#a6d4ff}
+.pnvUI .statsSplitGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pnvUI .statSplitCard{padding:18px;background:linear-gradient(125deg,#172b46,#122035)}
+.pnvUI .pnvStatLink{font-size:16px;font-weight:780;padding:0;margin:0 0 12px}
+.pnvUI .pnvStatLink svg:first-child{color:#72b9ff}
+.pnvUI .pnvStatLink svg:last-child{margin-inline-start:auto;color:var(--muted);width:16px}
+.pnvUI .statSplitValue{font-size:24px;font-weight:800;color:#fff}
+.pnvUI .statSplitValue.isToday{color:var(--green)}
+.pnvUI .setupGrid{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.pnvUI .setupAction{color:#82bfff}
+.pnvUI .setupGrid + .box:has(>h2:first-child + p:last-child){display:none}
+.pnvUI .content > .box:is(.renewsPage,.paymentsPage){
+    border:0;padding:0;background:none;box-shadow:none;backdrop-filter:none;overflow:visible
+}
+.pnvUI .payUiTag{display:none}
+.pnvUI .pnvHealth{background:#352c1c;color:var(--amber);border:1px solid #71562f;border-radius:14px;margin-bottom:16px}
+.pnvUI .pnvHealth.online{background:#0d302f;border-color:#1b5853;color:var(--green)}
+.pnvUI .pnvHealth summary{display:flex;align-items:center;gap:10px;padding:13px;font-size:14px;list-style:none}
+.pnvUI .pnvHealth summary::-webkit-details-marker{display:none}
+.pnvUI .pnvHealth time{margin-inline-start:auto;direction:ltr;font-size:12px}
+.pnvUI .pnvHealth[open] summary svg:last-child{transform:rotate(-90deg)}
+.pnvUI .renewsPage .renewCard[dir=rtl]{display:block;padding:12px 16px;line-height:2;color:#d4e4f6;overflow-wrap:anywhere;font-size:13px}
+.pnvUI .pnvSearch{display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;color:var(--muted);margin:12px 0}
+.pnvUI .pnvSearch input[type=search]{margin:0;padding:0;background:none;border:0;min-width:0;width:100%;height:50px;font-size:15px}
+.pnvUI :is(.pnvTabs,.payViewTabs,.campaignTabs,.pagination){display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;max-width:100%;padding:4px 0;margin:0 0 16px;scrollbar-width:thin}
+.pnvUI :is(.pnvTabs button,.payViewTabs a,.campaignTabs a,.pagination a){
+    flex:none;width:auto;color:#b1c6df;background:transparent;border:0;border-bottom:3px solid transparent;
+    border-radius:0;font-size:14px;padding:10px 12px;min-height:44px;margin:0;white-space:nowrap;text-decoration:none
+}
+.pnvUI :is(.pnvTabs button[aria-pressed=true],.payViewTabs a.is-active,.campaignTabs a.is-active,.pagination a.active){
+    border-color:var(--accent);color:white;font-weight:750;background:#142b49;border-radius:10px 10px 0 0
+}
+.pnvUI :is(.renewList,.payList){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:14px;align-items:start}
+.pnvUI :is(.renewList,.payList)>:is(.renewCard,.payCard){
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;
+    align-items:center;background:var(--panel);border:1px solid var(--line);box-shadow:none;border-radius:18px;
+    padding:16px;min-width:0;box-sizing:border-box
+}
+.pnvUI :is(.renewColUser,.payColUser){grid-area:1/1;min-width:0;text-align:right}
+.pnvUI [data-initial]::before{
+    content:attr(data-initial);float:right;display:grid;place-items:center;width:42px;height:42px;
+    background:#243c5c;color:#cfe5ff;border-radius:13px;margin-left:10px;font-size:18px;font-weight:750
+}
+.pnvUI :is(.renewUserName,.payUserName){font-size:16px;line-height:1.5;unicode-bidi:plaintext}
+.pnvUI :is(.renewUserMobile,.payUserMobile){color:var(--muted);font-size:13px;margin-top:1px}
+.pnvUI :is(.renewColPlan,.payColPlan){grid-area:2/1/3/-1;min-width:0;padding:12px 0 0;border-top:1px solid var(--line);text-align:right}
+.pnvUI :is(.renewPlanLine,.payPlanLine){color:#c6def8;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+.pnvUI .subCopyBtn{color:#a7cbff;margin:0;max-width:100%;text-align:right}
+.pnvUI :is(.renewActions,.payActions){grid-area:1/2;display:flex;align-items:center;gap:6px;min-width:0}
+.pnvUI .menuBtn{width:40px!important;height:44px;min-width:40px;margin:0;padding:0;border-radius:12px;background:var(--tile)}
+.pnvUI .statusIcon{
+    display:flex;gap:5px;width:auto!important;max-width:128px;height:auto!important;min-height:30px;
+    padding:4px 9px;border-radius:12px;font-size:12px;background:#50381c;color:var(--amber);box-shadow:none
+}
+.pnvUI .statusIcon.is-ok{color:var(--green);background:#103d37}
+.pnvUI .statusIcon.is-no{color:#ffa6b7;background:#482638}
+.pnvUI .statusIcon.is-progress{color:#91caff;background:#173964}
+.pnvUI .pnvState{white-space:normal;overflow-wrap:anywhere;line-height:1.55}
+.pnvUI .pnvReview{grid-column:1/-1;width:100%;margin:0;min-height:44px;border-radius:12px;color:white;background:#126ae5;font-size:14px;font-weight:700}
+.pnvUI :is(.renewCard,.payCard):has(.dropdown.active){z-index:51}
+.pnvUI .pnvFiltered{display:none!important}
+.pnvUI .pnvEmpty{padding:20px;color:var(--muted);text-align:center}
+.pnvUI .pagination{margin-top:20px}
+@media(max-width:1060px){
+    .pnvUI .statsSplitGrid,.pnvUI .setupGrid{grid-template-columns:1fr}
+}
+@media(max-width:768px){
+    .pnvUI.pnvReady:not(.adminPageSupport){padding:20px 14px calc(96px + env(safe-area-inset-bottom))!important}
+    .pnvUI.pnvReady > .pnvRail{display:none}
+    .pnvUI.pnvReady .content-support{margin-right:0}
+    .pnvUI.pnvReady:not(.adminPageSupport) .pnvDock{
+        display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:45;
+        position:fixed;inset:auto 0 0;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--line)
+    }
+    .pnvUI .pnvDock .pnvLink{padding:6px 2px;gap:4px;margin:0;font-size:11px;flex-direction:column;justify-content:center}
+    .pnvUI .pnvDock b{position:absolute;top:-2px;right:4px;font-size:10px;padding:0 5px}
+    .pnvUI .pnvSheet .pnvRail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .pnvUI .pnvSheet :is(.pnvBrand,small){grid-column:1/-1}
+    .pnvUI .pnvSheet .pnvLink{background:var(--tile);padding:10px;font-size:13px;gap:6px;overflow-wrap:anywhere}
+    .pnvUI .pnvSheet .pnvLink[aria-current]{background:#153762}
+    .pnvUI .pnvSheet .pnvLink svg{width:17px}
+    .pnvUI.pnvReady :is(.layout,.formgrid,.campaignGrid2,.setupGrid){grid-template-columns:minmax(0,1fr)}
+    .pnvUI .pnvTop h1{font-size:20px!important}
+    .pnvUI .pnvHealth summary{gap:7px;font-size:13px}
+    .pnvUI .pnvHealth time{font-size:11px}
+    .pnvUI :is(.box,.card,.campaignCard,.bankPanel,.page,.container){max-width:100%;min-width:0}
+    .pnvUI :is(form,.field,.row,.topbar)>:is(input,select,textarea,button){margin-inline:0;max-width:100%}
+    .pnvUI .pnvSearch input[type=search]{font-size:16px}
+}
+@media(max-width:359px){
+    .pnvUI [data-initial]::before{display:none}
+    .pnvUI .statusIcon{max-width:94px;padding:3px 6px}
+    .pnvUI :is(.renewList,.payList)>:is(.renewCard,.payCard){padding:12px;gap:10px}
+}
+.pnvUI .statusIcon{flex:0 0 auto;padding:5px 9px!important;max-width:132px}
+.pnvUI .statusIcon svg{stroke:currentColor;flex:none}
+.pnvUI .statusIcon svg path{stroke:currentColor}
+.pnvUI .statusIcon.pnvReserved{background:#193965;color:#8dcaff}
+.pnvUI .menuBtn{flex:0 0 42px}
+.pnvUI :is(.renewPlanLine,.payPlanLine)[style*="b91c1c"]{color:#ffb882!important}
+.pnvUI [data-reserve=yes] .renewPlanLine[style]{color:#98caff!important}
+.pnvUI :is(.userSubsBtn,.btn.primary,.campaignBtnPrimary,form button[type=submit]:not([class],[name*=delete],[name*=reject])){background:#146ae4!important;color:white!important;border-radius:12px}
+.pnvUI .pnvOverview{margin-bottom:18px}
+.pnvUI .pnvCounts,.pnvUI .pnvPanels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.pnvUI .pnvPanels{grid-template-columns:1.3fr 1fr}
+.pnvUI .pnvCounts a,.pnvUI .pnvPanels section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0}
+.pnvUI .pnvCounts a{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--muted)}
+.pnvUI .pnvCounts b{font-size:24px;color:var(--amber)}
+.pnvUI .pnvCounts a:last-child b{color:#90caff}
+.pnvUI .pnvOverview h3{margin:0 0 12px;font-size:16px}
+.pnvUI .pnvTrend strong{color:var(--green);font-size:20px}
+.pnvUI .pnvTrend p,.pnvUI .pnvDay{margin:3px 0;color:var(--muted);font-size:13px}
+.pnvUI .pnvHealthList a{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;text-decoration:none;color:#dae6f5;border-top:1px solid var(--line)}
+.pnvUI .pnvHealthList b{color:#a1cafa;font-size:12px;text-align:left}
+.pnvUI .pnvPeriod button{width:auto;margin:6px 0 0 5px;padding:8px 14px;background:var(--tile);color:white}
+.pnvUI .pnvPeriod button[aria-pressed=true]{background:#145fc2}
+.pnvUI .pnvBars{display:flex;height:88px;gap:4px;margin:12px 0}
+.pnvUI .pnvBars button{padding:0;margin:0;min-width:0;flex:1;background:linear-gradient(to top,#398bff var(--level),#1e2e45 var(--level));border:0;border-radius:6px}
+.pnvUI .pnvBars button:focus{outline:2px solid #90caff}
+@media(max-width:1060px){
+    .pnvUI .pnvPanels{grid-template-columns:1fr}
+    .pnvUI .pnvCounts{gap:7px}
+    .pnvUI .pnvCounts a{flex-direction:column;gap:0;padding:10px 4px;font-size:12px;text-align:center}
+}
+@media(max-width:400px){
+    .pnvUI .statusIcon{max-width:94px;padding:4px 6px!important}
+}
+.pnvUI :is(.modalBox,.modalContent,.dropdown,.profileModal,.message,.candidate,.campaignStat,.ds-tabs a){
+    background:var(--tile);color:var(--text);border-color:var(--line);border-radius:14px
+}
+.pnvUI .ds-tabs a.active,.pnvUI .ds-tabs a.is-active{background:#145fc2}
+.pnvUI :is(.dropdown button,.pnvReview,.menuBtn){min-height:44px}
+.pnvUI .pnvRail .pnvLink,.pnvUI .pnvDock .pnvLink{transition:background .16s ease,color .16s ease}
+.pnvUI .pnvReview:active{transform:scale(.99)}
+@media(prefers-reduced-motion:no-preference){
+    .pnvUI .pnvSheet[open]{animation:pnvIn .18s ease-out}
+    @keyframes pnvIn{from{transform:translateY(16px);opacity:.6}}
+}
+.pnvUI .modalOverlay .modal{max-height:85dvh;overflow:auto;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:18px}
+.pnvUI .dropdown button{margin:0 0 6px}
+.pnvUI .dropdown{max-height:60dvh;overflow-y:auto}
+.pnvUI .pnvDay{display:block;min-height:24px}
+.pnvUI .pnvTabs button,.pnvUI .payViewTab{scroll-margin-inline:12px}
+.pnvUI .pnvStatLink,.pnvUI .pnvLink,.pnvUI .pnvReview{cursor:pointer}
+.pnvUI .pnvCounts a:hover,.pnvUI .pnvHealthList a:hover{color:white;background:#1a3050}
+.pnvUI .pnvStatLink svg:first-child{width:26px;height:26px}
+.pnvUI .statSplitCard{padding:10px 14px}
+.pnvUI .statSplitBody{min-height:70px}
+.pnvUI .statSplitHalf{padding:6px 10px 10px}
+@media(min-width:1061px){.pnvUI .pnvCounts a{font-size:15px}}

@@ -149,6 +149,8 @@ button,.back{display:block;width:100%;border:0;border-radius:12px;padding:15px;b
 .steps{background:#0f172a;border:1px solid #334155;border-radius:14px;padding:16px;line-height:2;color:#cbd5e1;font-size:14px;margin-bottom:18px}
 @media(max-width:600px){body{padding:10px}.box{padding:22px 16px}}
 </style>
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
 </head>
 <body>
 <?php adminQuickNavStyles(); adminQuickNav('bale'); ?>

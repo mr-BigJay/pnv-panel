@@ -23,6 +23,7 @@ if(file_exists(__DIR__ . '/../bale_lib.php')){
 }
 ?>
 
+<?php require __DIR__ . "/panel-overview.php"; ?>
 <div class="statsSplitGrid">
 
     <div class="statSplitCard">

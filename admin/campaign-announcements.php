@@ -190,6 +190,8 @@ $isActive = ($editRow['status'] ?? 'active') === 'active';
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>پیام‌های داشبورد</title>
 <?php campaignAdminPageHead(true); ?>
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
 </head>
 <body class="<?php echo campaignAdminBodyClass(); ?>">
 <div class="campaignShell">

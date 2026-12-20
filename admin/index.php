@@ -204,6 +204,8 @@ margin-bottom:15px;
 
 </style>
 
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1" data-login></script>
 </head>
 
 <body>
@@ -932,6 +934,8 @@ box-sizing:border-box;
 
 <?php adminBottomNavStyles(); ?>
 
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
 </head>
 
 <body class="<?php echo $page === 'support' ? 'adminPageSupport' : 'adminHasBottomNav'; ?>">

@@ -199,6 +199,8 @@ input[type=file]{flex:1;min-width:220px;background:#1e293b;border:1px dashed #47
 .previewMeta{font-size:13px;color:#cbd5e1;line-height:1.9;margin:0 0 12px}
 @media(max-width:600px){body{padding:10px}.box{padding:22px 16px}}
 </style>
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
 </head>
 <body>
 <?php adminQuickNavStyles(); adminQuickNav('backup'); ?>

@@ -894,7 +894,7 @@ if($renewReserveDetail !== ''){
 
 ?>
 
-<div class="renewCard">
+<div class="renewCard" data-reserve="<?php echo strpos($renewReserveDetail, 'رزرو: reserved') === 0 ? 'yes' : 'no'; ?>">
 
 <div class="renewColUser">
 <span class="renewUserName"><?php echo htmlspecialchars($p[0] ?? '-', ENT_QUOTES, 'UTF-8'); ?></span>

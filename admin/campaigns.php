@@ -28,6 +28,8 @@ $stats = campaignOverviewStats();
 .campaignLink span{font-size:12px;color:#94a3b8;line-height:1.8}
 @media(max-width:640px){.campaignStats,.campaignLinks{grid-template-columns:1fr}}
 </style>
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
 </head>
 <body class="<?php echo campaignAdminBodyClass(); ?>">
 <div class="campaignShell">
