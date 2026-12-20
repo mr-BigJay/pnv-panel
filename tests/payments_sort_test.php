@@ -10,7 +10,7 @@ mkdir($root . '/admin', 0700, true);
 mkdir($root . '/invoices', 0700, true);
 
 try {
-    foreach (['admin/payments.php', 'pnv_date_bootstrap.php', 'date_lib.php'] as $path) {
+    foreach (['admin/payments.php', 'admin/order_time.php', 'admin/order_tabs.css', 'pnv_date_bootstrap.php', 'date_lib.php'] as $path) {
         if (!copy(dirname(__DIR__) . '/' . $path, $root . '/' . $path)) {
             throw new RuntimeException('Cannot prepare ' . $path);
         }
@@ -28,7 +28,7 @@ try {
         $makeRow('tie-old', '1403/04/13', '12:00', 1720000000),
         $makeRow('legacy-newest', '1404/02/12', '12:00', ''),
         $makeRow('tie-new', '1403/04/13', '12:00', 1720000000),
-        $makeRow('old-at-end', '1399/06/23', '12:00', 1600000000),
+        $makeRow('old-at-end', '1399/06/23', '12:00', 1900000000),
         $makeRow('renew-excluded', '1405/02/24', '12:00', 1800000000, 'تمدید'),
     ];
 
@@ -46,7 +46,7 @@ try {
     }
     $_SESSION['admin'] = true;
     $_SERVER['REQUEST_METHOD'] = 'GET';
-    $_GET = ['page' => 'payments', 'p' => '1'];
+    $_GET = ['page' => 'payments', 'p' => '1', 'per' => 100];
 
     ob_start();
     try {
@@ -55,6 +55,7 @@ try {
         ob_end_clean();
     }
 
+    if ($perPage !== 20) throw new RuntimeException("Unexpected page size");
     $actualNames = array_map(static function ($item) {
         return $item['data'][0] ?? '';
     }, $buyPayments);
@@ -73,7 +74,7 @@ try {
 
     echo "ok\n";
 } finally {
-    foreach (['admin/payments.php', 'pnv_date_bootstrap.php', 'date_lib.php', 'invoices/payments.csv'] as $path) {
+    foreach (['admin/payments.php', 'admin/order_time.php', 'admin/order_tabs.css', 'pnv_date_bootstrap.php', 'date_lib.php', 'invoices/payments.csv'] as $path) {
         @unlink($root . '/' . $path);
     }
     @rmdir($root . '/admin');

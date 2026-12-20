@@ -150,7 +150,7 @@ button,.back{display:block;width:100%;border:0;border-radius:12px;padding:15px;b
 @media(max-width:600px){body{padding:10px}.box{padding:22px 16px}}
 </style>
 <link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=1"></script>
+<script defer src="/assets/admin/panel.js?v=2"></script>
 </head>
 <body>
 <?php adminQuickNavStyles(); adminQuickNav('bale'); ?>

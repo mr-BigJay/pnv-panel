@@ -313,7 +313,7 @@ font-size:16px;
 </style>
 
 <link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=1"></script>
+<script defer src="/assets/admin/panel.js?v=2"></script>
 </head>
 
 <body>

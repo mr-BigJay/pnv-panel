@@ -320,7 +320,7 @@ $renews[]=[
 
 }
 
-$renews=array_reverse($renews);
+
 
 $perPage = 20;
 $currentPage = intval($_GET['p'] ?? 1);
@@ -329,6 +329,10 @@ $currentPage = 1;
 }
 
 $totalItems = count($renews);
+
+require_once __DIR__ . '/order_time.php';
+$pnvNames = pnvOrderNames($payments);
+pnvNewestOrders($renews);
 $totalPages = max(1, (int)ceil($totalItems / $perPage));
 if($currentPage > $totalPages){
 $currentPage = $totalPages;
@@ -454,6 +458,7 @@ return $out;
 <link rel="stylesheet" href="/fonts.css">
 
 <style>
+<?php readfile(__DIR__ . '/order_tabs.css'); ?>
 
 body{
 background:linear-gradient(165deg,#0B1220 0%,#182537 55%,#0f172a 100%) !important;
@@ -882,7 +887,7 @@ $targetLabel = $parsedTarget['label'];
 $targetSubId = $parsedTarget['sub_id'];
 $planParts = renewParsePlanParts($p[2] ?? '');
 $planLine = renewFormatPlanLine($planParts);
-$payWhen = pnvFormatPaymentRowDateTime($p);
+$payWhen = $r["order_clock"];
 $provisionDetail = function_exists('instantPayAdminProvisionFailureDetail') ? instantPayAdminProvisionFailureDetail($p) : '';
 if($provisionDetail === '' && !empty($renewStatusMeta['detail'] ?? '')){
     $provisionDetail = (string)$renewStatusMeta['detail'];
@@ -902,20 +907,11 @@ if($renewReserveDetail !== ''){
 </div>
 
 <div class="renewColPlan">
-<?php if($targetSubId !== ''){ ?>
-<button
-type="button"
-class="subCopyBtn"
-title="برای کپی SubID لمس کنید"
-onclick="copyRenewSubId(this)"
-data-subid="<?php echo htmlspecialchars($targetSubId, ENT_QUOTES, 'UTF-8'); ?>">
-<?php echo htmlspecialchars($targetLabel, ENT_QUOTES, 'UTF-8'); ?>
-</button>
-<?php } else { ?>
-<span class="renewPlanFallback"><?php echo htmlspecialchars($targetLabel, ENT_QUOTES, 'UTF-8'); ?></span>
-<?php } ?>
-
+<?= pnvOrderIdentity($p, true, $pnvNames) ?>
+<div class="pnvOffer">
 <span class="renewPlanLine"><?php echo htmlspecialchars($planLine, ENT_QUOTES, 'UTF-8'); ?></span>
+<?= pnvOrderStamp($payWhen) ?>
+</div>
 <?php if($provisionDetail !== ''){ ?>
 <span class="renewPlanLine" style="color:#b91c1c;margin-top:4px;display:block"><?php echo htmlspecialchars($provisionDetail, ENT_QUOTES, 'UTF-8'); ?></span>
 <?php } ?>
