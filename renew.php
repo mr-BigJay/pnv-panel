@@ -1342,10 +1342,7 @@ function copyText(t, msg, opts){
     }).catch(function(){ return false; });
 }
 
-document.getElementById('copyCardBtn').addEventListener('click', function(){
-    const raw = (selectedCardInput && selectedCardInput.value) || payCardNumber.textContent.replace(/\s+/g, '');
-    copyText(String(raw).replace(/\D+/g, ''), 'شماره کارت کپی شد');
-});
+<?php require __DIR__ . '/assets/js/card-copy.js'; ?>
 document.getElementById('copyLinkBtn').addEventListener('click', function(){ copyText(resultLink.textContent.trim(), 'لینک کپی شد'); });
 
 // Prefill from subscriptions list: renew.php?sub=LINK&name=CONFIG
