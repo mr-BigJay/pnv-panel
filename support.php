@@ -37,7 +37,7 @@ foreach($data as $ticket){
 <html lang="fa">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>پیام به پشتیبانی</title>
 <link rel="stylesheet" href="user_nav.css?v=1">
 <link rel="stylesheet" href="support_ui.css?v=41">
@@ -72,7 +72,7 @@ html,body{margin:0;padding:0;background:#0b1220;color:#f1f5f9;height:100%;overfl
 </div>
 <?php } ?>
 
-<?php foreach($messages as $m){
+<?php foreach(array_slice($messages,-40) as $m){
     echo supportRenderMessageHtml($m, [
         'ownUsername' => $user,
         'csrfField' => $csrfField,
@@ -107,39 +107,8 @@ html,body{margin:0;padding:0;background:#0b1220;color:#f1f5f9;height:100%;overfl
 
 </div>
 
-<script src="support_ui.js?v=41"></script>
-<script>
-(function(){
-    const userChat = document.getElementById('userChat');
-    const messageInput = document.getElementById('message');
-    const userSupportForm = document.getElementById('userSupportForm');
-
-    SupportUI.bindTextareaGrow(messageInput);
-    SupportUI.bindEnterToSend(messageInput, userSupportForm, true);
-    SupportUI.bindFormGuard(userSupportForm, messageInput, 'userImage');
-    SupportUI.bindImageAttach(userSupportForm, 'userImage', 'attachBtn');
-    SupportUI.bindMessageActions({
-        chatEl: userChat,
-        form: userSupportForm,
-        role: 'user'
-    });
-
-    SupportUI.initPolling({
-        chatEl: userChat,
-        pollUrl: 'support-api.php',
-        getParams: function(since){
-            return '?since=' + (since || 0);
-        },
-        classMap: {admin:'admin', user:'usermsg'},
-        actionMeta: {isAdmin: false, ownSender: 'user'},
-        interval: 5000
-    });
-
-    if(userChat){
-        SupportUI.scrollToBottomOnOpen(userChat);
-    }
-})();
-</script>
-
-</body>
-</html>
+<link rel="stylesheet" href="/support_live.css?v=2">
+<script src="/support_ui.js?v=42"></script>
+<script src="/support_live.js?v=2"></script>
+<script>supportChat({admin:false, user:<?=json_encode($user,JSON_HEX_TAG)?>, url:'support-api.php'})</script>
+</body></html>

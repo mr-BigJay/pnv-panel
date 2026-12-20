@@ -217,6 +217,8 @@
             if(mediaCaption){
                 mediaCaption.value = (mainTextarea && mainTextarea.value) ? mainTextarea.value : '';
             }
+            mediaImg.alt = 'پیش‌نمایش تصویر';
+            mediaCaption.placeholder='توضیح تصویر • '+Math.ceil(file.size/1024)+' KB';
             mediaComposer.hidden = false;
             document.body.classList.add('supportMediaOpen');
         }
@@ -359,6 +361,13 @@
             const file = (pendingBlob instanceof File)
                 ? pendingBlob
                 : new File([pendingBlob], pendingName, {type: pendingBlob.type || 'image/jpeg'});
+            if(form.sendChatImage){
+                form.sendChatImage(file,caption);
+                submitting=false;
+                mediaSend.disabled=false;
+                closeMediaComposer();
+                return;
+            }
             assignInputFile(file);
 
             const fd = new FormData(form);

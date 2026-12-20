@@ -14,6 +14,11 @@ require_once __DIR__ . '/../support_lib.php';
 
 $file = __DIR__ . '/../db/support.json';
 $user = trim($_GET['user'] ?? '');
+if(isset($_GET['live'])){
+    require_once dirname(__FILE__).'/../support_live.php';
+    chatEndpoint($file,$user,true);
+    exit;
+}
 $since = intval($_GET['since'] ?? 0);
 
 $data = supportLoad($file);

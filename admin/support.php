@@ -47,7 +47,7 @@ $baseUrl = supportAdminUrl($currentUser, $supportEmbedded);
 $cssHref = '../support_ui.css?v=41';
 $profileApiUrl = function_exists('pnvAdminUrl') ? pnvAdminUrl('user-profile.php') : 'user-profile.php';
 $usersApiUrl = function_exists('pnvAdminUrl') ? pnvAdminUrl('support-users-api.php') : 'support-users-api.php';
-$jsHref = '../support_ui.js?v=41';
+$jsHref = '../support_ui.js?v=42';
 
 if(!$supportEmbedded){
 ?>
@@ -141,7 +141,12 @@ if(!$supportEmbedded){
 
 <?php } else {
 
-$profileSummary = supportGetUserProfileSummary($currentUser);
+$profileSummary = function_exists('supportGetUserProfileSummary') ? supportGetUserProfileSummary($currentUser) : ['mobile'=>'-'];
+if(($profileSummary['mobile']??'-')==='-'){
+    foreach(json_decode(@file_get_contents(dirname(__DIR__).'/db/users.json')?:'[]',true)?:[] as $person){
+        if(($person['username']??'')===$currentUser) $profileSummary['mobile']=$person['mobile']??'-';
+    }
+}
 
 ?>
 
@@ -181,7 +186,7 @@ foreach($data as $ticket){
 
     $hasMessages = true;
 
-    foreach($ticket['messages'] as $m){
+    foreach(array_slice($ticket['messages'],-40) as $m){
 
         echo supportRenderMessageHtml($m, [
             'currentUser' => $currentUser,
@@ -232,6 +237,8 @@ if(!$hasMessages){
 </div>
 
 <div id="profileHost"></div>
+<link rel="stylesheet" href="/support_live.css?v=2">
+<script src="/support_live.js?v=2"></script>
 
 <script src="<?php echo htmlspecialchars($jsHref, ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script>
@@ -347,18 +354,6 @@ if(!$hasMessages){
             closeProfileModal();
         }
     });
-
-    SupportUI.bindTextareaGrow(supportMessage);
-    SupportUI.bindEnterToSend(supportMessage, supportReplyForm, true);
-    SupportUI.bindFormGuard(supportReplyForm, supportMessage, 'supportImage');
-    if(supportReplyForm){
-        SupportUI.bindImageAttach(supportReplyForm, 'supportImage', 'attachBtnAdmin');
-        SupportUI.bindMessageActions({
-            chatEl: supportMessages,
-            form: supportReplyForm,
-            role: 'admin'
-        });
-    }
 
     function hideUserSearchResults(){
         if(!supportUserResults){
@@ -485,33 +480,7 @@ if(!$hasMessages){
         });
     }
 
-    if(currentUser){
-        if('scrollRestoration' in history){
-            history.scrollRestoration = 'manual';
-        }
-
-        SupportUI.bindMobileChatLayout({
-            containerEl: document.querySelector('.content-support') || document.getElementById('supportPage'),
-            messagesEl: supportMessages,
-            textareaEl: supportMessage,
-            chatTopEl: document.getElementById('supportChatTop')
-        });
-
-        SupportUI.initPolling({
-            chatEl: supportMessages,
-            pollUrl: pollUrl,
-            getParams: function(since){
-                return '?user=' + encodeURIComponent(currentUser) + '&since=' + (since || 0);
-            },
-            classMap: {admin:'admin', user:'usermsg'},
-            actionMeta: {isAdmin: true, ownSender: 'admin'},
-            interval: 5000
-        });
-
-        if(supportMessages){
-            SupportUI.scrollToBottomOnOpen(supportMessages);
-        }
-    }
+    supportChat({admin:true,user:currentUser,url:pollUrl,listUrl});
 })();
 </script>
 
