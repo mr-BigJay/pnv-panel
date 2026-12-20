@@ -257,6 +257,8 @@ h1{font-size:20px}
 .card-head{align-items:flex-start;flex-direction:column}
 }
 </style>
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
 </head>
 <body>
 <?php adminQuickNavStyles(); adminQuickNav('xui'); ?>

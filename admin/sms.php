@@ -8,7 +8,9 @@ if(!is_file($smsLibPath)){
     http_response_code(500);
     header('Content-Type: text/html; charset=UTF-8');
     $entry = function_exists('pnvAdminUrl') ? pnvAdminUrl() : '../bigjay_controller/';
-    echo '<!DOCTYPE html><html lang="fa"><head><meta charset="UTF-8"><title>خطای پیامک</title></head><body style="font-family:tahoma;direction:rtl;padding:24px;background:#0f172a;color:#fff">';
+    echo '<!DOCTYPE html><html lang="fa"><head><meta charset="UTF-8"><title>خطای پیامک</title><link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
+</head><body style="font-family:tahoma;direction:rtl;padding:24px;background:#0f172a;color:#fff">';
     echo '<h2>فایل sms_lib.php روی سرور نیست</h2>';
     echo '<p>برای رفع خطای 500، فایل <code>sms_lib.php</code> را در ریشه سایت آپلود کنید.</p>';
     echo '<p><a href="' . htmlspecialchars($entry, ENT_QUOTES, 'UTF-8') . '" style="color:#93c5fd">بازگشت به داشبورد</a></p>';
@@ -21,7 +23,9 @@ require_once $smsLibPath;
 if(!function_exists('smsLoadConfig')){
     http_response_code(500);
     header('Content-Type: text/html; charset=UTF-8');
-    echo '<!DOCTYPE html><html lang="fa"><head><meta charset="UTF-8"><title>خطای پیامک</title></head><body style="font-family:tahoma;direction:rtl;padding:24px;background:#0f172a;color:#fff">';
+    echo '<!DOCTYPE html><html lang="fa"><head><meta charset="UTF-8"><title>خطای پیامک</title><link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
+</head><body style="font-family:tahoma;direction:rtl;padding:24px;background:#0f172a;color:#fff">';
     echo '<h2>کتابخانه پیامک ناقص است</h2>';
     echo '<p>فایل sms_lib.php قدیمی یا خراب است. آخرین نسخه را از GitHub دوباره deploy کنید.</p>';
     echo '</body></html>';
@@ -231,6 +235,8 @@ body{padding:10px}
 .actions{grid-template-columns:1fr}
 }
 </style>
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
 </head>
 <body>
 <?php adminQuickNavStyles(); adminQuickNav('sms'); ?>

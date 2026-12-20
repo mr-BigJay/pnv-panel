@@ -108,6 +108,8 @@ button,.back{display:block;width:100%;border:0;border-radius:12px;padding:15px;b
 .test{background:#2563eb}.back{background:#334155;margin-top:20px}
 @media(max-width:600px){body{padding:10px}.box{padding:22px 16px;border-radius:16px}h2{font-size:22px}.tokenRow{flex-direction:column}.tokenRow button{width:100%;padding:12px}}
 </style>
+<link rel="stylesheet" href="/assets/admin/panel.css?v=1">
+<script defer src="/assets/admin/panel.js?v=1"></script>
 </head>
 <body>
 <?php adminQuickNavStyles(); adminQuickNav('telegram'); ?>
