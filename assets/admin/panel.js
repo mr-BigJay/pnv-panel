@@ -103,7 +103,7 @@
     rail.append(link('logout'));
     const dock=node('nav','pnvDock');
     dock.setAttribute('aria-label','دسترسی سریع');
-    for (const k of ['dashboard','users','renews','support']) dock.append(link(k));
+    for (const k of ['dashboard','renews','payments','support']) dock.append(link(k));
     const more=node('button','pnvLink');
     more.type='button';
     more.append(icon('more'),node('span','','بیشتر'));

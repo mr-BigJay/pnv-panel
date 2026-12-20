@@ -9,7 +9,7 @@ if(!is_file($smsLibPath)){
     header('Content-Type: text/html; charset=UTF-8');
     $entry = function_exists('pnvAdminUrl') ? pnvAdminUrl() : '../bigjay_controller/';
     echo '<!DOCTYPE html><html lang="fa"><head><meta charset="UTF-8"><title>خطای پیامک</title><link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=1"></script>
+<script defer src="/assets/admin/panel.js?v=2"></script>
 </head><body style="font-family:tahoma;direction:rtl;padding:24px;background:#0f172a;color:#fff">';
     echo '<h2>فایل sms_lib.php روی سرور نیست</h2>';
     echo '<p>برای رفع خطای 500، فایل <code>sms_lib.php</code> را در ریشه سایت آپلود کنید.</p>';
@@ -24,7 +24,7 @@ if(!function_exists('smsLoadConfig')){
     http_response_code(500);
     header('Content-Type: text/html; charset=UTF-8');
     echo '<!DOCTYPE html><html lang="fa"><head><meta charset="UTF-8"><title>خطای پیامک</title><link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=1"></script>
+<script defer src="/assets/admin/panel.js?v=2"></script>
 </head><body style="font-family:tahoma;direction:rtl;padding:24px;background:#0f172a;color:#fff">';
     echo '<h2>کتابخانه پیامک ناقص است</h2>';
     echo '<p>فایل sms_lib.php قدیمی یا خراب است. آخرین نسخه را از GitHub دوباره deploy کنید.</p>';
@@ -236,7 +236,7 @@ body{padding:10px}
 }
 </style>
 <link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=1"></script>
+<script defer src="/assets/admin/panel.js?v=2"></script>
 </head>
 <body>
 <?php adminQuickNavStyles(); adminQuickNav('sms'); ?>

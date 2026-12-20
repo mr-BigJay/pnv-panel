@@ -192,7 +192,7 @@ if(isset($_SESSION['payment_error'])){
     unset($_SESSION['payment_error']);
 }
 
-$allowedPerPage = [20, 50, 100];
+$allowedPerPage = [20];
 
 // ==================== عملیات POST ====================
 
@@ -333,24 +333,11 @@ foreach($payments as $index => $pay){
             continue;
         }
 
-        // Use the transaction creation time, not the CSV row position.
-        // Older records may only have a Jalali date/time in columns 4 and 5.
-        $sortTimestamp = intval($pay[8] ?? 0);
-        if($sortTimestamp <= 0 && function_exists('pnvParseDateTimeToTimestamp')){
-            $date = trim((string)($pay[4] ?? ''));
-            $time = trim((string)($pay[5] ?? ''));
-            if($date !== ''){
-                $sortTimestamp = pnvParseDateTimeToTimestamp(trim($date . ' ' . $time));
-            }
-        }
-
         $buyPayments[] = [
 
             'index' => $index,
 
-            'data' => $pay,
-
-            'sort_timestamp' => $sortTimestamp
+            'data' => $pay
 
         ];
 
@@ -358,12 +345,7 @@ foreach($payments as $index => $pay){
 
 }
 
-// Sort the complete list before pagination. Keep the original CSV index for
-// approve/reject/delete operations, and break equal-date ties deterministically.
-usort($buyPayments, static function($a, $b){
-    $byDate = $b['sort_timestamp'] <=> $a['sort_timestamp'];
-    return $byDate !== 0 ? $byDate : ($b['index'] <=> $a['index']);
-});
+
 
 $currentPage = intval($_GET['p'] ?? 1);
 
@@ -371,14 +353,13 @@ if($currentPage < 1){
     $currentPage = 1;
 }
 
-$perPage = intval($_GET['per'] ?? 20);
-
-if(!in_array($perPage, $allowedPerPage, true)){
-    $perPage = 20;
-}
+$perPage = 20;
 
 $totalItems = count($buyPayments);
 
+require_once __DIR__ . '/order_time.php';
+$pnvNames = pnvOrderNames($payments);
+pnvNewestOrders($buyPayments);
 $totalPages = max(1, (int)ceil($totalItems / $perPage));
 
 if($currentPage > $totalPages){
@@ -439,6 +420,7 @@ function paymentsFormatPlanLine($plan){
 <link rel="stylesheet" href="/fonts.css">
 
 <style>
+<?php readfile(__DIR__ . '/order_tabs.css'); ?>
 
 body{
 background:linear-gradient(165deg,#0B1220 0%,#182537 55%,#0f172a 100%) !important;
@@ -892,7 +874,7 @@ if($configName === ''){
 $configName = '—';
 }
 $planLine = paymentsFormatPlanLine($p[2] ?? '');
-$payWhen = pnvFormatPaymentRowDateTime($p);
+$payWhen = $row["order_clock"];
 $provisionDetail = function_exists('instantPayAdminProvisionFailureDetail') ? instantPayAdminProvisionFailureDetail($p) : '';
 if($provisionDetail === '' && !empty($payStatusMeta['detail'] ?? '')){
     $provisionDetail = (string)$payStatusMeta['detail'];
@@ -908,8 +890,11 @@ if($provisionDetail === '' && !empty($payStatusMeta['detail'] ?? '')){
 </div>
 
 <div class="payColPlan">
-<span class="payConfigName"><?php echo htmlspecialchars($configName, ENT_QUOTES, 'UTF-8'); ?></span>
+<?= pnvOrderIdentity($p, false, $pnvNames) ?>
+<div class="pnvOffer">
 <span class="payPlanLine"><?php echo htmlspecialchars($planLine, ENT_QUOTES, 'UTF-8'); ?></span>
+<?= pnvOrderStamp($payWhen) ?>
+</div>
 <?php if($provisionDetail !== ''){ ?>
 <span class="payPlanLine" style="color:#b91c1c;margin-top:4px;display:block"><?php echo htmlspecialchars($provisionDetail, ENT_QUOTES, 'UTF-8'); ?></span>
 <?php } ?>
