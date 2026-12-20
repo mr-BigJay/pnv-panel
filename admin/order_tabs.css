@@ -59,19 +59,22 @@ body .pnvStamp bdi{color:#d5e6ff;font-variant-numeric:tabular-nums;font-weight:6
     body.pnvUI :is(.renewsPage,.paymentsPage) :is(.payViewTabs,.pnvTabs)>:last-child:nth-child(odd){grid-column:1/-1}
 }
 body.pnvUI :is(.renewColPlan,.payColPlan){
-    display:grid;direction:rtl;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
-    gap:4px 10px;align-items:start;width:100%;box-sizing:border-box
+    display:grid;direction:rtl;grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:0;width:100%;box-sizing:border-box;padding:0;
+    border:0;border-top:1px solid rgba(180,185,194,.35)
 }
-body.pnvUI .pnvIdentity{display:grid;min-width:0;gap:4px;text-align:right}
-body.pnvUI .pnvIdentity :is(bdi,.subCopyBtn){
-    color:#a7cbff;overflow-wrap:anywhere;white-space:normal;line-height:1.75;
-    font:500 12px/1.75 PNVAdmin,Tahoma,sans-serif;direction:ltr;text-align:right;padding:0;width:100%;min-width:0
+body.pnvUI :is(.pnvIdentity,.pnvOffer){display:contents}
+body.pnvUI :is(.pnvIdentity,.pnvOffer)>*{
+    display:flex;align-items:center;justify-content:center;text-align:center;
+    padding:8px 5px!important;margin:0!important;min-width:0;box-sizing:border-box;
+    overflow-wrap:anywhere;white-space:normal;line-height:1.65
 }
+body.pnvUI .pnvIdentity>*{grid-column:1;color:#a7cbff;font-size:12px;direction:ltr}
 body.pnvUI .pnvIdentity bdi:first-child{color:#f3f8ff;font-size:15px;font-weight:750}
-body.pnvUI .pnvOffer{text-align:left;overflow-wrap:anywhere;min-width:0}
-body.pnvUI .pnvOffer :is(.payPlanLine,.renewPlanLine){
-    display:block;font-size:14px;line-height:1.8;text-align:left;margin:0;white-space:normal
-}
-body.pnvUI .pnvOffer .pnvStamp{font-size:11.5px;gap:0 6px;justify-content:flex-end;margin-top:4px}
+body.pnvUI .pnvOffer>*{grid-column:2;border-right:1px solid rgba(180,185,194,.35)}
+body.pnvUI :is(.pnvIdentity,.pnvOffer)>:first-child{grid-row:1}
+body.pnvUI :is(.pnvIdentity,.pnvOffer)>:last-child{grid-row:2;border-top:1px solid rgba(180,185,194,.13)}
+body.pnvUI .pnvOffer :is(.payPlanLine,.renewPlanLine){font-size:14px}
+body.pnvUI .pnvOffer .pnvStamp{font-size:11.5px;gap:0 5px}
 body.pnvUI .pnvStamp bdi{color:inherit;white-space:normal}
 body.pnvUI :is(.renewColPlan,.payColPlan)>:is(.renewPlanLine,.payPlanLine){grid-column:1/-1}
