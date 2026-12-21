@@ -45,7 +45,7 @@ public class SendJob extends JobService {
  }
  private boolean pendingDirect(){
   if(!DirectRelay.mode(this)||!DirectRelay.ready(this)||!DirectRelay.settings(this).getBoolean("enabled",false))return false;
-  try(Store db=new Store(this);Cursor r=db.getReadableDatabase().rawQuery("SELECT 1 FROM queue WHERE target=? AND status='pending' AND received>=? LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(DirectRelay.settings(this).getLong("direct_since",Long.MAX_VALUE))})){return r.moveToFirst();}
+  try(Store db=new Store(this);Cursor r=db.getReadableDatabase().rawQuery("SELECT 1 FROM queue WHERE target=? AND status IN ('pending','sending') AND received>=? LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(DirectRelay.settings(this).getLong("direct_since",Long.MAX_VALUE))})){return r.moveToFirst();}
   catch(RuntimeException e){return false;}
  }
  public boolean onStartJob(JobParameters p){
@@ -63,9 +63,9 @@ public class SendJob extends JobService {
    try{drain();}
    catch(RuntimeException e){getSharedPreferences("settings",0).edit().putString("last_job_error",e.getClass().getSimpleName()).apply();}
    finally{
-    boolean retry=pendingDirect();
     boolean cancelled=stopped;
     activeJob=-1;running.set(false);
+    boolean retry=pendingDirect();
     if(!cancelled)jobFinished(p,RelayScheduleRules.retryOneShot(retry,p.getJobId(),IMMEDIATE));
     if(DirectRelay.mode(this)&&retry&&p.getJobId()==PERIODIC)schedule(this);
     getSharedPreferences("settings",0).edit().putLong("last_job_finish",System.currentTimeMillis()).apply();
@@ -74,7 +74,10 @@ public class SendJob extends JobService {
  }
  public boolean onStopJob(JobParameters p){if(p.getJobId()==activeJob)stopped=true;return true;}
  private void drain(){
-  InboxRecovery.scan(this);
+  try{InboxRecovery.scan(this);}
+  catch(RuntimeException e){
+   getSharedPreferences("settings",0).edit().putString("last_job_error","Inbox: "+e.getClass().getSimpleName()).apply();
+  }
   if(DirectRelay.mode(this)){drainDirect();return;}
   if(!Vault.has(this))return;
   try(Store db=new Store(this)){
@@ -101,13 +104,15 @@ public class SendJob extends JobService {
  private void drainDirect(){
   android.content.SharedPreferences p=DirectRelay.settings(this);
   if(!DirectRelay.paired(this)||!p.getBoolean("enabled",false))return;
-  try{DirectRelay.heartbeat(this);}catch(Exception e){p.edit().putString("direct_error",DirectRelay.failure(e)).apply();return;}
-  if(!DirectRelay.ready(this))return;
+  // A telemetry outage must not delay or prevent delivery of queued deposits.
+  if(!DirectRelay.ready(this)){
+   try{DirectRelay.heartbeat(this);}catch(Exception e){p.edit().putString("direct_error",DirectRelay.failure(e)).apply();}
+   return;
+  }
   try(Store db=new Store(this)){
    // HTTP retries use the same event id; the server acknowledges duplicates without re-inserting.
    db.getWritableDatabase().execSQL("UPDATE queue SET status='pending' WHERE target=? AND status='sending'",new Object[]{DirectRelay.TARGET});
    db.getWritableDatabase().execSQL("UPDATE queue SET status='awaiting_connection' WHERE target=? AND status='pending' AND received<?",new Object[]{DirectRelay.TARGET,p.getLong("direct_since",Long.MAX_VALUE)});
-   boolean changed=false;
    for(int i=0;i<20&&!stopped&&DirectRelay.ready(this)&&p.getBoolean("enabled",false);i++){
     long row,received;int failures;String id,sender,body;
     try(Cursor c=db.getReadableDatabase().rawQuery("SELECT _id,fingerprint,sender,body,received,attempts FROM queue WHERE target=? AND status='pending' AND retry_at<=? ORDER BY _id LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(System.currentTimeMillis())})){
@@ -116,7 +121,7 @@ public class SendJob extends JobService {
     ContentValues v=new ContentValues();v.put("status","sending");
     if(db.getWritableDatabase().update("queue",v,"_id=? AND status='pending'",new String[]{""+row})!=1)continue;
     String status="pending",error="";
-    try{String ack=DirectRelay.send(this,id,sender,body,received);status="sent";error=ack.equals("duplicate")?"قبلاً در صندوق پنل ثبت شده":"";}
+    try{String ack=DirectRelay.send(this,id,sender,body,received);status="sent";error=ack;}
     catch(Exception e){
      error=DirectRelay.failure(e);p.edit().putString("direct_error",error).apply();
      if(e instanceof DirectRelay.Failure){int code=((DirectRelay.Failure)e).http;
@@ -134,9 +139,8 @@ public class SendJob extends JobService {
      p.edit().putLong("last_direct_sent",System.currentTimeMillis()).remove("direct_error").apply();
     }
     db.getWritableDatabase().update("queue",v,"_id=? AND status='sending'",new String[]{""+row});
-    changed=true;
    }
-   if(changed&&!stopped&&DirectRelay.ready(this)){
+   if(!stopped&&DirectRelay.ready(this)){
     try{DirectRelay.heartbeat(this);}catch(Exception ignored){ /* Next periodic run refreshes health. */ }
    }
   }

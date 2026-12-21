@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 async function checkout(browser, mode, resume) {
     const page = await browser.newPage({viewport:{width:resume ? 320 : 390,height:844}});
     const errors = [];
+    let offline = resume;
     page.on('pageerror', e => errors.push(e.message));
     const item = {id:'a', status:'waiting', remaining:1350, amount:2498450, plan:'تست', link:'https://demo.test/sub/a'};
     let html = execFileSync('php', ['-r',
@@ -21,10 +22,19 @@ async function checkout(browser, mode, resume) {
         if (url.hostname !== 'localhost') return route.abort();
         const path = url.pathname.slice(1);
         if (path === mode+'.php') return route.fulfill({body:html, contentType:'text/html; charset=utf-8'});
+        if (path === 'instant-pay-api.php' && offline) {
+            offline=false;
+            return route.abort();
+        }
         if (path === 'instant-pay-api.php') return route.fulfill({json:{ok:true,item:{...item,status:'paid'}}});
         return fs.existsSync(path) && fs.statSync(path).isFile() ? route.fulfill({path}) : route.abort();
     });
     await page.goto('https://localhost/'+mode+'.php');
+    if (resume) {
+        const retry=page.locator('.payRecovery button');
+        await retry.waitFor({timeout:2000});
+        await retry.click();
+    }
     if (!resume) {
         await page.evaluate(order => {
             showStep(2);

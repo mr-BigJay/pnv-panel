@@ -64,6 +64,11 @@ public class Store extends SQLiteOpenHelper {
             v.put("status", ready?"pending":"awaiting_connection");v.put("peer",ready?peer:0);
             v.put("mid", new java.security.SecureRandom().nextLong() & Long.MAX_VALUE);
             long row=d.insertWithOnConflict("queue", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+            if(row==-1){
+                try(android.database.Cursor c=d.rawQuery("SELECT 1 FROM queue WHERE fingerprint=? LIMIT 1",new String[]{hash.toString()})){
+                    if(!c.moveToFirst())throw new android.database.sqlite.SQLiteException("Queue insert failed");
+                }
+            }
             d.setTransactionSuccessful();return row!=-1;
         } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
         finally {d.endTransaction();}

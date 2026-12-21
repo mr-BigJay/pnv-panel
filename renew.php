@@ -342,7 +342,7 @@ text-decoration:none;
 </div>
 </div>
 
-<script src="assets/orbit/orbit.js?v=1"></script>
+<script src="assets/orbit/orbit.js?v=2"></script>
 <script>
 const plansData = <?php echo json_encode($plansUi, JSON_UNESCAPED_UNICODE); ?>;
 const cardsData = <?php echo json_encode($cardsUi, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
@@ -984,7 +984,7 @@ function fillResult(item){
         if(successTitle) successTitle.textContent = 'پرداخت تایید شد و پلن شما رزرو شد';
         if(successDetail) successDetail.textContent = item.queued_behind
             ? 'این اشتراک از قبل رزرو دارد. پلن جدید به انتهای صف اضافه شد. پلن‌ها به ترتیب خرید و پس از پایان حجم یا زمان پلن قبلی به‌صورت خودکار فعال می‌شوند.'
-            : 'چون اشتراک شما هنوز فعال است، پلن جدید برایتان رزرو شد. به محض اینکه حجم یا زمان اشتراک فعلی تمام شود، پلن جدید به‌صورت خودکار فعال می‌شود. نیازی به تمدید دوباره نیست.';
+            : 'چون از اشتراک فعلی شما هنوز زمان و حجم باقی مانده، پلن جدید رزرو شد. به محض پایان حجم یا زمان اشتراک فعلی، پلن جدید به‌صورت خودکار فعال می‌شود. نیازی به پرداخت دوباره نیست.';
         return;
     }
     if(successTitle){
@@ -1127,7 +1127,10 @@ function resetPaySession(){
     }
 }
 
+let processingSince = 0;
 function renderPay(item){
+    checkoutNotice(instantPay,'');
+    if(currentPay?.id!==item.id || !['processing','payment_received'].includes(item.status))processingSince=0;
     currentPay = item;
     if(payCreating) payCreating.classList.remove('is-visible');
     instantPay.hidden = false;
@@ -1135,18 +1138,27 @@ function renderPay(item){
     instantStatus.hidden = true;
     const restart = document.getElementById('restartPayBtn');
     if(restart) restart.hidden = true;
-    if(item.status === 'processing' || item.status === 'payment_received') return;
+    if(item.status === 'processing' || item.status === 'payment_received'){
+        processingSince ||= Date.now();
+        if(item.needs_review){
+            checkoutNotice(instantPay,'فاکتور تایید شده اما وضعیت تحویل اشتراک هنوز مشخص نیست. دوباره پرداخت نکنید. کد پیگیری '+(item.code||''));
+        }else if(Date.now()-processingSince>45000 || (item.payment_received_at && Date.now()/1000-item.payment_received_at>45)){
+            checkoutNotice(instantPay,'واریز ثبت شد. تکمیل سفارش بیشتر از معمول طول کشیده. دوباره پرداخت نکنید. کد پیگیری '+(item.code||''));
+        }
+        return;
+    }
     if(item.status === 'payment_received_provision_failed'){
         stopPayWatchers();
         instantStatus.hidden = false;
-        instantStatus.textContent = item.provision_error || item.message || 'واریز ثبت شد اما درخواست تکمیل نشد. با پشتیبانی تماس بگیرید.';
+        instantStatus.textContent = 'واریز ثبت شد اما تحویل اشتراک تایید نشد.';
+        checkoutNotice(instantPay,'دوباره پرداخت نکنید. کد پیگیری '+(item.code||''));
         return;
     }
     if(item.status === 'paid'){
         stopPayWatchers();
         orbit.paid(function(confirmed){
-            fillResult(confirmed);
             showStep(3);
+            fillResult(confirmed);
             window.scrollTo({ top: 0, behavior: 'smooth' });
         });
         return;
@@ -1189,19 +1201,23 @@ function renderPay(item){
     if(restartBtn) restartBtn.hidden = true;
 }
 
-function pollPayStatus(id){
+let activeCheck = null;
+async function pollPayStatus(id){
     const epoch = pollEpoch;
-    fetch('instant-pay-api.php?action=status&id=' + encodeURIComponent(id), {
-        credentials: 'same-origin', cache: 'no-store'
-    })
-    .then(r => r.json())
-    .then(function(data){
-        if(epoch !== pollEpoch || !currentPay || currentPay.id !== id ||
-            !data || !data.ok || !data.item || data.item.id !== id) return;
-        if(instantPay.hasAttribute('data-busy') && ['waiting','expired'].includes(data.item.status)) return;
-        renderPay(data.item);
-    })
-    .catch(function(){});
+    if(activeCheck===epoch || document.hidden)return;
+    activeCheck=epoch;
+    try{
+        const item=await checkoutStatus(id);
+        if(epoch!==pollEpoch || currentPay?.id!==id)return;
+        if(instantPay.hasAttribute('data-busy') && ['waiting','expired'].includes(item.status))return;
+        renderPay(item);
+    }catch(error){
+        if(epoch===pollEpoch && currentPay?.id===id){
+            checkoutNotice(instantPay,checkoutIssue(error),()=>pollPayStatus(id));
+        }
+    }finally{
+        if(activeCheck===epoch)activeCheck=null;
+    }
 }
 
 function startPayWatchers(id){
@@ -1283,7 +1299,7 @@ function ensureInstantPay(forceRestart){
             body.set('has_coupon', '1');
             body.set('coupon_code', couponCodeInput.value.trim());
         }
-        fetch('instant-pay-api.php', {
+        checkoutPost('instant-pay-api.php', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
@@ -1322,12 +1338,18 @@ function ensureInstantPay(forceRestart){
         const body = new URLSearchParams();
         body.set('action', 'cancel');
         body.set('id', prevId);
-        fetch('instant-pay-api.php', {
+        checkoutPost('instant-pay-api.php', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
             body: body.toString()
-        }).finally(startCreate);
+         }).then(r=>r.json()).then(data=>{
+            if(!data.ok || !data.cancelled) throw new Error();
+            startCreate();
+        }).catch(()=>{
+            payCreateInFlight=false;
+            showPayCreateError('وضعیت سفارش قبلی مشخص نیست. صفحه را دوباره باز کنید و در صورت واریز مجدد پرداخت نکنید.');
+        });
     } else {
         startCreate();
     }
@@ -1404,7 +1426,7 @@ document.getElementById('copyLinkBtn').addEventListener('click', function(){ cop
 
 </script>
 <?php if($resumeCheckout !== null){ ?>
-<script src="assets/js/checkout-pending.js?v=3"></script>
+<script src="assets/js/checkout-pending.js?v=4"></script>
 <?php } ?>
 </body>
 </html>

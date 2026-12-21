@@ -105,8 +105,10 @@ step3ApiAssert('reserved outcome survives manual confirmation and polling',
 @unlink($store);
 file_put_contents($jsonPath,json_encode([$order],JSON_UNESCAPED_UNICODE));
 [$withoutEvidenceCode,$waiting] = $fetch('step3_user','test-step3-001');
-step3ApiAssert('CSV confirmed but provision missing stays waiting',
-    !empty($waiting['ok']) && ($waiting['item']['status'] ?? '') === 'waiting');
+step3ApiAssert('CSV confirmed without proof shows review and leaves persisted order waiting',
+    !empty($waiting['ok']) && ($waiting['item']['status'] ?? '') === 'processing'
+    && !empty($waiting['item']['needs_review']) && empty($waiting['item']['ready'])
+    && json_decode(file_get_contents($jsonPath),true)[0]['status']==='waiting');
 
 @unlink($runner);
 @unlink($jsonPath);

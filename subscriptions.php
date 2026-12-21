@@ -198,7 +198,7 @@ $visibleItems = array_values(array_filter($items, static function($it){
 <span class="subName"><?php echo $h($item['name']); ?></span>
 <?php if($countReserved){ ?>
 <span class="reserveTag">این اشتراک رزرو دارد<?= $countReserved > 1 ? ' · ' . $countReserved . ' پلن' : '' ?></span>
-<span class="reserveNext"><?= $review ? 'وضعیت رزرو در انتظار بررسی است' : 'پلن بعدی ' . $h($item['reserves'][0]['plan_text'] ?? '') ?></span>
+<span class="reserveNext"><?= $review ? 'وضعیت رزرو در انتظار بررسی است' : 'پلن بعدی ' . $h($item['reserves'][0]['plan_text'] ?? '') . ' • به محض پایان حجم یا زمان اشتراک فعلی، رزروها به ترتیب خرید خودکار فعال می‌شوند.' ?></span>
 <?php } ?>
 <span class="subLifeTag" data-life-tag<?php echo $lifeTagHidden; ?>><?php echo $h($lifeTagText); ?></span>
 </span>
