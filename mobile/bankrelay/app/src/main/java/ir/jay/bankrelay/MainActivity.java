@@ -233,18 +233,27 @@ public class MainActivity extends Activity {
         label("پیام‌های قبل از فعال‌سازی ارسال نمی‌شوند. پیام‌های جدید با شناسه ثابت ارسال می‌شوند و فقط پس از پاسخ ثبت سرور، ارسال‌شده محسوب می‌شوند. پردازش خرید و تمدید تابع تنظیمات مالی داشبورد است.",14);
         button("بازگشت",this::home);
     }
+    private String relayClock(long ms){
+        return ms>0?android.text.format.DateFormat.format("MM/dd HH:mm:ss",ms).toString():"—";
+    }
     private void queue() {
         screen("صف پیام‌ها");button("بازگشت",this::home);button("تازه‌سازی",this::queue);
         if(DirectRelay.mode(this))button("بررسی صندوق و راه‌اندازی ارسال",()->{
             if(!prefs.getBoolean("enabled",false)){toast("ابتدا دریافت پیامک را روشن کنید.");return;}
             SendJob.schedule(this);toast("زمان‌بندی ارسال و بازیابی درخواست شد؛ نتیجه در گزارش عیب‌یابی.");
         });
-        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,body,received,target,status,error FROM queue ORDER BY _id DESC LIMIT 100",null)){
+        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,body,received,target,status,error,observed,queued,first_try,tries,broadcast,last_failure FROM queue ORDER BY _id DESC LIMIT 100",null)){
             if(c.getCount()==0)label("هنوز پیام واریزی در صف نیست.",16);
             while(c.moveToNext()) {
                 label(c.getString(0)+" • "+android.text.format.DateFormat.format("yyyy/MM/dd HH:mm",c.getLong(2)),17);
                 String state=c.getString(4);String title=state.equals("sent")?(DirectRelay.mode(this)?"ثبت در صندوق پنل تأیید شد":"ارسال به بله تأیید شد"):state.equals("rejected")?"پیام توسط پنل رد شد":state.equals("pending")?"در صف ارسال":state.equals("sending")?"در حال ارسال":state.equals("uncertain")?"نتیجه نامشخص — بله را بررسی کنید":"ارسال خودکار برای این پیام فعال نبوده";
                 label(title+" • "+c.getString(3),14);label(c.getString(1),16);if(!c.getString(5).isEmpty())label(c.getString(5),14);
+                if(DirectRelay.mode(this)&&c.getLong(7)>0){
+                    String source=c.getInt(10)==1?"رویداد گوشی":"زمان صندوق";
+                    label(source+" "+relayClock(c.getLong(6))+" • ورود به صف "+relayClock(c.getLong(7))
+                        +"\nاولین تلاش "+relayClock(c.getLong(8))+" • تعداد تلاش "+c.getInt(9),13);
+                    if(!c.getString(11).isEmpty())label("آخرین خطای ارسال: "+c.getString(11),13);
+                }
             }
         }
         button("حذف همه پیام‌های صف",()->new AlertDialog.Builder(this).setMessage("متن پیام‌های ذخیره‌شده پاک شود؟").setPositiveButton("پاک کردن",(d,w)->{try(Store db=new Store(this)){db.getWritableDatabase().delete("queue",null,null);}queue();}).setNegativeButton("انصراف",null).show());

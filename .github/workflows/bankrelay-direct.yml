@@ -64,6 +64,6 @@ jobs:
         run: gradle --no-daemon :app:assembleDirectDebug :app:assembleBaleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: BankRelay-Direct-0.9.4-debug
+          name: BankRelay-Direct-0.9.5-debug
           path: mobile/bankrelay/app/build/outputs/apk/direct/debug/*.apk
           if-no-files-found: error

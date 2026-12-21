@@ -7,7 +7,7 @@ import java.security.MessageDigest;
 
 public class Store extends SQLiteOpenHelper {
     private final Context context;
-    public Store(Context c) { super(c, "relay.db", null, 6); context=c.getApplicationContext(); }
+    public Store(Context c) { super(c, "relay.db", null, 7); context=c.getApplicationContext(); }
     private void diagnosticSchema(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS diagnostics (_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, sender TEXT NOT NULL, detail TEXT NOT NULL)");
         d.execSQL("CREATE TABLE IF NOT EXISTS inbox_seen (_id INTEGER PRIMARY KEY)");
@@ -16,8 +16,15 @@ public class Store extends SQLiteOpenHelper {
         diagnosticSchema(d);
         d.execSQL("CREATE TABLE banks (_id INTEGER PRIMARY KEY, name TEXT NOT NULL, card TEXT NOT NULL, sender TEXT NOT NULL, sub INTEGER NOT NULL, keywords TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', panel_id TEXT NOT NULL DEFAULT '')");
         d.execSQL("CREATE TABLE queue (_id INTEGER PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL, bank TEXT NOT NULL, body TEXT NOT NULL, received INTEGER NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, peer INTEGER NOT NULL DEFAULT 0, mid INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', sender TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0)");
+        deliverySchema(d);
+    }
+    private void deliverySchema(SQLiteDatabase d){
+        for(String name:new String[]{"observed","queued","first_try","tries","broadcast"})
+            d.execSQL("ALTER TABLE queue ADD COLUMN "+name+" INTEGER NOT NULL DEFAULT 0");
+        d.execSQL("ALTER TABLE queue ADD COLUMN last_failure TEXT NOT NULL DEFAULT ''");
     }
     public void onUpgrade(SQLiteDatabase d,int a,int b) {
+        if(a<7)deliverySchema(d);
         if(a<6){
             d.execSQL("ALTER TABLE queue ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
             d.execSQL("ALTER TABLE queue ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0");
@@ -44,7 +51,7 @@ public class Store extends SQLiteOpenHelper {
         SQLiteDatabase d=getWritableDatabase();d.insertOrThrow("diagnostics",null,v);
         d.execSQL("DELETE FROM diagnostics WHERE _id NOT IN (SELECT _id FROM diagnostics ORDER BY _id DESC LIMIT 200)");
     }
-    public boolean enqueue(String bank, String sender, String body, long time, int sub, String target) {
+    public boolean enqueue(String bank, String sender, String body, long time, int sub, String target,long observed,boolean broadcast) {
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try {
             // SMS broadcast and inbox may use slightly different receive timestamps.
@@ -63,6 +70,7 @@ public class Store extends SQLiteOpenHelper {
             boolean ready=DirectRelay.mode(context)?DirectRelay.TARGET.equals(target)&&DirectRelay.ready(context)&&time>=prefs.getLong("direct_since",Long.MAX_VALUE):prefs.getBoolean("auto",false)&&peer>0&&target.equals(prefs.getString("verified_target",""));
             v.put("status", ready?"pending":"awaiting_connection");v.put("peer",ready?peer:0);
             v.put("mid", new java.security.SecureRandom().nextLong() & Long.MAX_VALUE);
+            v.put("observed",observed);v.put("queued",System.currentTimeMillis());v.put("broadcast",broadcast?1:0);
             long row=d.insertWithOnConflict("queue", null, v, SQLiteDatabase.CONFLICT_IGNORE);
             if(row==-1){
                 try(android.database.Cursor c=d.rawQuery("SELECT 1 FROM queue WHERE fingerprint=? LIMIT 1",new String[]{hash.toString()})){

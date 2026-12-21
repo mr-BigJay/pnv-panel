@@ -132,13 +132,16 @@ public final class DirectRelay {
         JSONObject r=request(c,payload);
         if(!"online".equals(r.optString("status")))throw new Failure(0,"نتیجه اتصال نامعتبر");
     }
-    public static String send(Context c,String id,String sender,String body,long millis)throws Exception{
-        JSONObject r=request(c,new JSONObject().put("type","sms").put("event_id",id).put("sender",sender).put("body",body).put("received_at",millis/1000));
+    public static String send(Context c,String id,String sender,String body,long millis,long observed,long queued,long first,int tries,boolean broadcast)throws Exception{
+        JSONObject timing=new JSONObject().put("via",broadcast?"broadcast":"inbox").put("received_ms",observed)
+            .put("queued_ms",queued).put("first_try_ms",first).put("attempts",tries);
+        JSONObject r=request(c,new JSONObject().put("delivery",timing).put("type","sms").put("event_id",id).put("sender",sender).put("body",body).put("received_at",millis/1000));
         String status=r.optString("status");
         if(!id.equals(r.optString("event_id"))||(!"received".equals(status)&&!"duplicate".equals(status)))throw new Failure(0,"تأیید ثبت پیام دریافت نشد");
         JSONObject execution=r.optJSONObject("execution");
         if(execution==null)return "پیام در صندوق ثبت شد؛ نتیجه پرداخت را در پنل بررسی کنید.";
-        return paymentMessage(execution.optString("result","review"));
+        String result=execution.optString("result","review");
+        return "confirmed".equals(result)?successTitle(execution.optJSONObject("order")):paymentMessage(result);
     }
     public static JSONObject feed(Context c,String view,int page)throws Exception{
         JSONObject r=request(c,new JSONObject().put("type","feed").put("view",view).put("page",page));
@@ -158,10 +161,20 @@ public final class DirectRelay {
         if(execution==null)return "review";
         return execution.optString("result","review");
     }
+    static String successTitle(JSONObject o){
+        if(o!=null){
+            if("خرید".equals(o.optString("type")))return "واریز تایید شد و اشتراک ساخته شد";
+            if("تمدید".equals(o.optString("type"))){
+                if("reserved".equals(o.optString("renew_outcome")))return "واریز تایید شد و پلن در صف رزرو قرار گرفت";
+                if("renewed".equals(o.optString("renew_outcome")))return "واریز تایید شد و اشتراک تمدید شد";
+            }
+        }
+        return "واریز تایید شد؛ جزئیات تحویل را در پنل ببینید";
+    }
     public static String paymentMessage(String result){
         switch(result){
             case "confirmed":return "واریز تأیید شد؛ وضعیت فعال‌سازی یا رزرو را در پنل ببینید.";
-            case "already_confirmed":return "این سفارش قبلاً تأیید شده است؛ عملیات دوباره انجام نشد.";
+            case "already_confirmed":return "پرداخت این سفارش قبلا تایید شده است.";
             case "processing":case "previously_received":return "واریز ثبت شده؛ وضعیت عملیات را در پنل بررسی کنید.";
             case "provision_failed":return "واریز ثبت شد؛ فعال‌سازی اشتراک ناموفق بود. دوباره پرداخت نکنید.";
             case "payment_disabled":return "پردازش مالی مستقیم در تنظیمات داشبورد فعال نیست.";

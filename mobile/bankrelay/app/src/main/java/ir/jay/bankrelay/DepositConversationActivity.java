@@ -90,7 +90,9 @@ public final class DepositConversationActivity extends Activity {
         b.addView(text(o.optString("type")+" | "+o.optString("user"),16,INK));
         b.addView(text("پلن: "+o.optString("plan")+"\nمبلغ: "+amount(o.optLong("amount"))+"\nپیگیری: "+o.optString("tracking")+" | "+o.optString("id"),13,INK));
         if(o.optLong("paid_at")>0)b.addView(text("زمان تأیید: "+time(o.optLong("paid_at")),12,MUTED));
-        if(!o.optString("renew_outcome").isEmpty())b.addView(text("نتیجه تمدید: "+o.optString("renew_outcome"),12,MUTED));
+        if("reserved".equals(o.optString("renew_outcome")))b.addView(text("نتیجه هنگام پرداخت • رزرو پلن",12,GREEN));
+        if("renewed".equals(o.optString("renew_outcome")))b.addView(text("نتیجه هنگام پرداخت • تمدید اشتراک",12,GREEN));
+        if(o.optLong("processing_s",-1)>=0)b.addView(text("مدت پردازش پنل • "+o.optLong("processing_s")+" ثانیه",12,MUTED));
     }
     private void render(JSONObject r,boolean reset){
         int position=scroll.getScrollY();list.removeAllViews();more=r.optBoolean("has_more");
@@ -102,20 +104,28 @@ public final class DepositConversationActivity extends Activity {
         if(items!=null)for(int i=0;i<items.length();i++){
             JSONObject m=items.optJSONObject(i);if(m==null)continue;
             if(view.equals("confirmed")){
-                LinearLayout b=bubble(PANEL,true);b.addView(text("✓ پرداخت و عملیات اشتراک در پنل تأیید شده",14,GREEN));orderCard(b,m);continue;
+                LinearLayout b=bubble(PANEL,true);b.addView(text("✓ "+DirectRelay.successTitle(m),14,GREEN));orderCard(b,m);continue;
             }
             LinearLayout b=bubble(0xff183c63,false);
             b.addView(text(m.optString("source").equals("manual")?"ارسال دستی":"پیامک بانکی • "+m.optString("sender","بانک"),13,INK));
             b.addView(text(amount(m.optLong("amount")),17,INK));
             TextView body=text(m.optString("body"),14,INK);body.setTextIsSelectable(true);b.addView(body);
             b.addView(text("زمان ثبت: "+time(m.optLong("saved_at")),12,MUTED));
+            JSONObject timing=m.optJSONObject("delivery");
+            if(timing!=null){
+                String via="broadcast".equals(timing.optString("via"))?"دریافت مستقیم":"بازیابی از صندوق";
+                b.addView(text(via+" • "+time(timing.optLong("received_ms")/1000)
+                    +"\nورود به صف "+time(timing.optLong("queued_ms")/1000)
+                    +"\nاولین تلاش "+time(timing.optLong("first_try_ms")/1000)
+                    +" • "+timing.optInt("attempts")+" تلاش",12,MUTED));
+            }
+            if(m.optInt("repeat_count")>0)b.addView(text("دریافت مجدد همین پیام • "+m.optInt("repeat_count")+" بار",12,MUTED));
             LinearLayout reply=bubble(PANEL,true);
             String result=m.optString("result");String title;int color=WARN;
             switch(result){
-                case "confirmed":title="✓ واریز تأیید شد — خرید یا تمدید انجام شد";color=GREEN;break;
+                case "confirmed":title="✓ "+DirectRelay.successTitle(m.optJSONObject("order"));color=GREEN;break;
                 case "already_confirmed":
-                    JSONObject priorOrder=m.optJSONObject("order");
-                    title=priorOrder!=null&&"تمدید".equals(priorOrder.optString("type"))?"✓ این سفارش قبلاً تمدید شده است؛ عملیات تکرار نشد":"✓ این سفارش قبلاً تأیید شده؛ عملیات تکرار نشد";
+                    title="✓ پرداخت این سفارش قبلا تایید شده است";
                     color=GREEN;break;
                 case "previously_received":title="واریز قبلاً ثبت شده؛ وضعیت اشتراک را بررسی کنید";break;
                 case "payment_disabled":case "bank_format_or_account":case "payment_outside_window":case "unmatched_payment":case "ambiguous_payment":case "order_binding_failed":case "previous_attempt":case "payment_ledger_full":title=DirectRelay.paymentMessage(result);break;
@@ -130,7 +140,11 @@ public final class DepositConversationActivity extends Activity {
             reply.addView(text(title,14,color));
             JSONObject execution=m.optJSONObject("execution");
             if("already_confirmed".equals(result)&&execution!=null&&("verified_panel_renewal".equals(execution.optString("confirmation_basis"))||"verified_panel_purchase".equals(execution.optString("confirmation_basis"))))reply.addView(text("موفقیت سفارش در پنل احراز شد؛ پیامک به‌عنوان مدرک این پرداخت ثبت نشده است.",12,MUTED));
-            orderCard(reply,m.optJSONObject("order"));
+            JSONObject order=m.optJSONObject("order");
+            if(order!=null&&"confirmed".equals(result)&&order.optString("id").equals(m.optString("origin_order","-"))){
+                reply.addView(text("manual".equals(m.optString("source"))?"روش ثبت • ارسال دستی پیام":"روش ثبت • پیامک خودکار",12,MUTED));
+            }
+            orderCard(reply,order);
         }
         status.setText("آخرین دریافت از پنل: "+time(r.optLong("server_time"))+" • "+r.optInt("total")+" مورد");status.setTextColor(available?GREEN:WARN);
         scroll.post(()->scroll.scrollTo(0,reset?0:position));
