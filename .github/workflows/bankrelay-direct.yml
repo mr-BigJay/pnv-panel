@@ -59,11 +59,13 @@ jobs:
           java -cp /tmp/refah-filter-test ir.jay.bankrelay.RefahFilterTest
           javac -encoding UTF-8 -d /tmp/refah-filter-test app/src/main/java/ir/jay/bankrelay/RelayScheduleRules.java tests/RelayScheduleRulesTest.java
           java -cp /tmp/refah-filter-test ir.jay.bankrelay.RelayScheduleRulesTest
+          javac -encoding UTF-8 -d /tmp/refah-filter-test app/src/main/java/ir/jay/bankrelay/RelaySetup.java tests/RelaySetupTest.java
+          java -cp /tmp/refah-filter-test ir.jay.bankrelay.RelaySetupTest
       - name: Build Direct and legacy flavors
         working-directory: mobile/bankrelay
         run: gradle --no-daemon :app:assembleDirectDebug :app:assembleBaleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: BankRelay-Direct-0.9.5-debug
+          name: BankRelay-Direct-1.0.0-debug
           path: mobile/bankrelay/app/build/outputs/apk/direct/debug/*.apk
           if-no-files-found: error
