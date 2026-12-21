@@ -95,6 +95,36 @@ function dsAmount(string $body): ?int {
     return count($values)===1?(int)array_key_first($values):null;
 }
 function dsReply(int $http,array $v): array{return [$http,$v];}
+// Diagnostic metadata is never used for matching, deduplication or authorization.
+function dsDeliveryTiming(array $p,int $now): array{
+    $d=$p['delivery']??null;
+    if(!is_array($d)||!in_array($d['via']??null,['broadcast','inbox'],true))return [];
+    $safe=['via'=>$d['via']];
+    foreach(['received_ms','queued_ms','first_try_ms'] as $name){
+        $v=$d[$name]??null;
+        if(!is_int($v)||$v<($now-172800)*1000||$v>($now+300)*1000)return [];
+        $safe[$name]=$v;
+    }
+    if($safe['queued_ms']<$safe['received_ms']||$safe['first_try_ms']<$safe['queued_ms'])return [];
+    if(is_int($d['attempts']??null))$safe['attempts']=max(1,min(100000,$d['attempts']));
+    return $safe;
+}
+
+// Only the order ID for the exact originating event is needed for display.
+function dsFeedMessages(array $s): array{
+    $origin=[];
+    foreach($s['payment_claims']??[] as $claim){
+        $id=$claim['event_id']??'';
+        if($id!=='')$origin[$id]=array_key_exists($id,$origin)?null:($claim['order_id']??null);
+    }
+    $messages=$s['messages'];
+    foreach($messages as &$m){
+        unset($m['origin_order']);
+        if(isset($origin[$m['id']??'']))$m['origin_order']=$origin[$m['id']];
+    }
+    return $messages;
+}
+
 function dsAccept(array &$s,string $key,array $p,int $now): array{
     if(!dsAuth($s,$key))return dsReply(401,['ok'=>false,'error'=>'unauthorized']);
     $minute=intdiv($now,60);
@@ -134,7 +164,7 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
         $view=$p['view']??'messages';$page=$p['page']??1;
         if(!in_array($view,['messages','confirmed'],true)||!is_int($page)||$page<1||$page>100)return dsReply(400,['ok'=>false,'error'=>'invalid_feed']);
         $s['last_contact']=$now;
-        return dsReply(200,['ok'=>true,'status'=>'feed','mode'=>'review_only','view'=>$view,'page'=>$page,'since'=>(int)($s['report_since']??$s['device']['issued_at']),'inbox'=>$s['messages']]);
+        return dsReply(200,['ok'=>true,'status'=>'feed','mode'=>'review_only','view'=>$view,'page'=>$page,'since'=>(int)($s['report_since']??$s['device']['issued_at']),'inbox'=>dsFeedMessages($s)]);
     }
     $verified=$type==='manual_verified'&&($p['bank_verified']??false)===true;
     $manual=$type==='manual'||$verified;
@@ -158,6 +188,7 @@ function dsAccept(array &$s,string $key,array $p,int $now): array{
     if(count($s['seen'])>=20000)return dsReply(503,['ok'=>false,'error'=>'inbox_capacity']);
     $s['seen'][$id]=['finger'=>$finger,'saved_at'=>$now];
     $s['messages'][]=['id'=>$id,'sender'=>$manual?'MANUAL':strtoupper($sender),'source'=>$manual?'manual':'sms','verified_manual'=>$verified,'received_at'=>$at,'saved_at'=>$now,'body'=>$body,'amount'=>dsAmount($body)];
+    if(!$manual&&($timing=dsDeliveryTiming($p,$now)))$s['messages'][array_key_last($s['messages'])]['delivery']=$timing;
     $s['messages']=array_slice($s['messages'],-1000);
     $s['last_contact']=$now;if(!$manual)$s['last_sms']=$now;
     return dsReply(200,['ok'=>true,'status'=>'received','event_id'=>$id,'mode'=>'review_only']);
@@ -183,7 +214,9 @@ function dsOrderAmount(array $o): int{
     return $n;
 }
 function dsOrderReport(array $o): array{
-    return ['id'=>(string)($o['id']??''),'user'=>(string)($o['user']??''),'type'=>(string)($o['type']??''),'plan'=>(string)($o['plan']??''),'tracking'=>'AUTO-'.str_pad((string)(int)($o['code']??0),4,'0',STR_PAD_LEFT),'amount'=>dsOrderAmount($o),'paid_at'=>(int)($o['paid_at']??0),'status'=>(string)($o['status']??''),'renew_outcome'=>(string)($o['renew_outcome']??'')];
+    $received=(int)($o['payment_received_at']??0);
+    $paid=(int)($o['paid_at']??0);
+    return ['processing_s'=>$received>0&&$paid>=$received?$paid-$received:null,'id'=>(string)($o['id']??''),'user'=>(string)($o['user']??''),'type'=>(string)($o['type']??''),'plan'=>(string)($o['plan']??''),'tracking'=>'AUTO-'.str_pad((string)(int)($o['code']??0),4,'0',STR_PAD_LEFT),'amount'=>dsOrderAmount($o),'paid_at'=>(int)($o['paid_at']??0),'status'=>(string)($o['status']??''),'renew_outcome'=>(string)($o['renew_outcome']??'')];
 }
 function dsEvidenceText(string $s): string{
     return trim(preg_replace('/\s+/u',' ',dsNormalize($s))??'');
@@ -203,8 +236,11 @@ function dsMessageReport(array $m,array $orders,array $inbox,bool $available): a
                 if(in_array($exec['result'],['confirmed','already_confirmed','processing','previously_received','provision_failed'],true)){
                     $raw=(string)($o['matched_text']??'');
                     if($raw!==''&&dsEvidenceText($raw)===dsEvidenceText((string)$m['body'])){
+                        // Historical retries are display-only. Exact message, paid order and
+                        // originating claim are all required, including beyond the 24h window.
+                        $original=($m['origin_order']??null)===$id&&!isset($exec['confirmation_basis']);
                         $m['result']=match($o['status']??''){
-                            'paid'=>(int)($o['paid_at']??0)>0?($exec['result']==='already_confirmed'?'already_confirmed':'confirmed'):'previous_attempt',
+                            'paid'=>(int)($o['paid_at']??0)>0?($exec['result']==='already_confirmed'&&!$original?'already_confirmed':'confirmed'):'previous_attempt',
                             'payment_received_provision_failed'=>'provision_failed',
                             'processing','payment_received'=>'processing',
                             default=>'previous_attempt'

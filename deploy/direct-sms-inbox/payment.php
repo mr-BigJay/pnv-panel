@@ -277,8 +277,20 @@ function dsPayCsvMatches(array $o,array $row): bool{
 function dsPayResult(string $result,?array $o=null): array{
     return ['result'=>$result,'order'=>$o===null?null:dsOrderReport($o),'checked_at'=>time()];
 }
-function dsPayRecord(array &$s,string $id,array $result): void{
-    foreach($s['messages'] as &$m){if(($m['id']??'')===$id){$m['execution']=$result;break;}}unset($m);
+function dsPayRecord(array &$s,string $id,array $result,bool $duplicate=false): array{
+    foreach($s['messages'] as &$m){
+        if(($m['id']??'')!==$id)continue;
+        if($duplicate)$m['repeat_count']=1+(int)($m['repeat_count']??0);
+        // A retry can finish before the first response is saved. The original
+        // successful dispatch wins regardless of response order.
+        $old=$m['execution']??[];
+        if(($old['result']??'')==='confirmed'&&!empty($old['order']['id'])){
+            return $old;
+        }
+        $m['execution']=$result;
+        break;
+    }
+    return $result;
 }
 function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null): array{
     $type=$payload['type']??'';
@@ -377,7 +389,12 @@ function dsPayBuildVerifiedFeed(array $data,array $snapshot,int $now,array $poli
             $report=dsPayResult('already_confirmed',$d['order']);
             if(isset($d['confirmation_basis']))$report['confirmation_basis']=$d['confirmation_basis'];
             // Keep the original successful receipt label if the transaction was actually executed by Direct.
-            if(($m['execution']['result']??'')==='confirmed'&&!isset($d['confirmation_basis']))$report['result']='confirmed';
+            $sameOrder=($m['execution']['order']['id']??null)===$d['order']['id'];
+            $origin=($m['origin_order']??null)===$d['order']['id'];
+            if(!isset($d['confirmation_basis'])&&$sameOrder&&
+                (($m['execution']['result']??'')==='confirmed'||($origin&&($m['execution']['result']??'')==='already_confirmed'))){
+                $report['result']='confirmed';
+            }
             $m['execution']=$report;$m['order']=$report['order'];$m['result']=$report['result'];
         }elseif(($m['execution']['confirmation_basis']??'')==='verified_panel_renewal'||($m['execution']['confirmation_basis']??'')==='verified_panel_purchase'){
             // A previously reported panel confirmation must still have unambiguous current evidence.
@@ -390,8 +407,11 @@ function dsPayDispatch(string $key,array $p,int $code,array $reply): array{
     if($code!==200||!in_array($p['type']??'',['sms','manual_verified'],true)||!in_array($reply['status']??'',['received','duplicate'],true))return $reply;
     try{
         $execution=dsPayExecute($key,$p,time());
-        dsState(function(array &$s)use($key,$p,$execution){if(dsAuth($s,$key))dsPayRecord($s,(string)$p['event_id'],$execution);});
-        $reply['execution']=$execution;
+        $duplicate=$reply['status']==='duplicate';
+        $reply['execution']=dsState(function(array &$s)use($key,$p,$execution,$duplicate){
+            if(!dsAuth($s,$key))return dsPayResult('review');
+            return dsPayRecord($s,(string)$p['event_id'],$execution,$duplicate);
+        });
     }catch(Throwable $e){error_log('direct payment execution: review required');$reply['execution']=dsPayResult('previous_attempt');}
     return $reply;
 }

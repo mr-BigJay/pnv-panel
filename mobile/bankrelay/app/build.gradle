@@ -9,8 +9,8 @@ android {
         direct {
             dimension 'transport'
             applicationIdSuffix '.direct'
-            versionCode 14
-            versionName '0.9.4-direct'
+            versionCode 15
+            versionName '0.9.5-direct'
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

@@ -22,7 +22,7 @@ public final class InboxRecovery {
     checked++;long id=rows.getLong(0);
     try(Cursor seen=db.getReadableDatabase().rawQuery("SELECT _id FROM inbox_seen WHERE _id=?",new String[]{Long.toString(id)})){if(seen.moveToFirst())continue;}
     String from=rows.getString(1),body=rows.getString(2);if(from==null||body==null)continue;
-    SmsIngress.accept(context,from,body,InboxAccess.sentAt(rows),InboxAccess.subscription(rows),"بازیابی صندوق");
+    SmsIngress.accept(context,from,body,InboxAccess.sentAt(rows),InboxAccess.subscription(rows),"بازیابی صندوق",rows.getLong(rows.getColumnIndexOrThrow("date")),false);
     ContentValues v=new ContentValues();v.put("_id",id);db.getWritableDatabase().insertWithOnConflict("inbox_seen",null,v,android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE);
    }
    String summary="دسترسی صندوق موفق؛ "+checked+" پیام در بازهٔ بازیابی. "+(checked==0?"پیامی پس از مبدأ پیدا نشد؛ این خطای مجوز نیست.":"نتیجهٔ فیلترها در گزارش دریافت است.");

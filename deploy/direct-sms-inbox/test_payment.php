@@ -237,6 +237,40 @@ check(dsPayExecute($bankKey,$manualBank,$now,$bankRuntime)['result']==='already_
 $bankFeedData=['view'=>'messages','page'=>1,'since'=>$at-300,'inbox'=>$bankState['messages']];
 $bankFeed=dsPayBuildVerifiedFeed($bankFeedData,['available'=>true,'orders'=>$bankOrders],$now,dsPayPolicy($bankState),[],fn()=>null,$txn,86400,dsPayProfiles($bankState));
 check($bankFeed['items'][0]['result']==='already_confirmed'&&$bankFeed['items'][0]['order']['id']==='newbank-order','multi-bank feed resolves status with correct destination profile');
+// Direct 0.9.5: retries cannot rewrite the original result, even out of order.
+$event95=$bankEvent['event_id'];
+$success95=dsPayResult('confirmed',$bankOrders[0]);
+$retry95=dsPayExecute($bankKey,$bankEvent,$now,$bankRuntime);
+check($retry95['result']==='already_confirmed'&&$bankCalls===1,'retry of successful SMS does not reapprove');
+foreach([false,true] as $reverse){
+    $copy=$bankState;
+    if($reverse)dsPayRecord($copy,$event95,$retry95,true);
+    dsPayRecord($copy,$event95,$success95);
+    if(!$reverse)dsPayRecord($copy,$event95,$retry95,true);
+    check($copy['messages'][0]['execution']===$success95&&$copy['messages'][0]['repeat_count']===1,'first success wins race '.(int)$reverse);
+    check(dsPayRecord($copy,$event95,dsPayResult('previous_attempt'),true)===$success95,'uncertain retry keeps success');
+}
+$history=$bankState;
+dsPayRecord($history,$event95,$retry95);
+$legacy95=function($state)use($bankFeedData,$bankOrders,$now,$txn){
+    $feed=$bankFeedData;
+    $feed['inbox']=dsFeedMessages($state);
+    return dsPayBuildVerifiedFeed($feed,['available'=>true,'orders'=>$bankOrders],$now,dsPayPolicy($state),[],fn()=>null,$txn,86400,dsPayProfiles($state))['items'][0];
+};
+check($legacy95($history)['result']==='confirmed'&&$history['messages'][0]['execution']['result']==='already_confirmed','restore the original receipt label on read only');
+$historical95=dsFeedMessages($history);
+check(dsMessageReport($historical95[0],$bankOrders,$historical95,true)['result']==='confirmed','original event remains recognizable beyond live reconciliation window');
+$wrong95=$history;
+foreach($wrong95['payment_claims'] as &$claim95)$claim95['event_id']=str_repeat('7',64);
+unset($claim95);
+check($legacy95($wrong95)['result']==='already_confirmed','a different event cannot take credit for approval');
+$timing95=['received_ms'=>($now-133)*1000,'queued_ms'=>($now-132)*1000,'first_try_ms'=>($now-3)*1000,'via'=>'inbox','attempts'=>2];
+check(dsDeliveryTiming(['delivery'=>$timing95+['body'=>'forbidden']],$now)==$timing95,'allowlist timestamps and attempt count');
+$timing95['queued_ms']=$now*1000;
+check(dsDeliveryTiming(['delivery'=>$timing95],$now)===[],'out of order metrics discarded');
+check(dsOrderReport(['payment_received_at'=>$now-1,'paid_at'=>$now])['processing_s']===1,'panel duration uses server times');
+check(dsOrderReport(['paid_at'=>$now])['processing_s']===null,'no invented duration for legacy records');
+
 // V0.9: one four-field registration, authenticated acknowledgement and automatic eligibility.
 $syncState=dsInitial();$syncKey=dsPair($syncState,$at-300);
 dsPaySavePolicy($syncState,$account,$card,true,true,$at-200);
