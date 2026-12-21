@@ -933,6 +933,39 @@ box-sizing:border-box;
 </style>
 
 <?php adminBottomNavStyles(); ?>
+<style id="pnv-admin-layout-fix">
+/* Admin mobile layout: keep queue diagnostics out of the subscription grid. */
+.renewsPage > .renewCard[dir="rtl"]{
+    display:flex;
+    flex-direction:column;
+    align-items:stretch;
+    gap:6px;
+    line-height:1.85;
+    font-size:13px;
+    overflow-wrap:anywhere;
+}
+.renewsPage > .renewCard[dir="rtl"] > strong{font-size:15px}
+@media(max-width:768px){
+    #adminSidebar{
+        display:none;
+        transform:none;
+        max-width:86vw;
+        overscroll-behavior:contain;
+        z-index:82;
+    }
+    body.adminSidebarOpen #adminSidebar{display:block}
+    body.adminSidebarOpen #adminSidebarOverlay{z-index:81}
+    body.adminSidebarOpen{overflow:hidden}
+    body.adminHasBottomNav .content{
+        box-sizing:border-box;
+        width:100%;
+        min-width:0;
+        margin-inline:0;
+    }
+    .adminBottomNavPrimary,.adminBottomNavMore{min-width:0}
+    .adminBottomNavMoreBtn{margin:0}
+}
+</style>
 
 <link rel="stylesheet" href="/assets/admin/panel.css?v=1">
 <script defer src="/assets/admin/panel.js?v=2"></script>
