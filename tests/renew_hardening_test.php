@@ -14,7 +14,7 @@ function hardAssert($ok, $msg){
     }
 }
 
-$tmp = sys_get_temp_dir() . '/pnv_hard_' . getmypid();
+$tmp = sys_get_temp_dir() . '/pnv_hard_' . bin2hex(random_bytes(12));
 @mkdir($tmp . '/locks', 0777, true);
 putenv('PNV_PAYMENTS_CSV_PATH=' . $tmp . '/p.csv');
 putenv('PNV_XUI_CONFIG_PATH=' . $tmp . '/c.json');

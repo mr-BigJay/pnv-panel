@@ -243,13 +243,34 @@ ipSyncAssert((instantPayGet($orderId)['status'] ?? '') === 'waiting',
 $apiSource = file_get_contents(__DIR__ . '/../instant-pay-api.php');
 $renewSource = file_get_contents(__DIR__ . '/../renew.php');
 $adminSource = file_get_contents(__DIR__ . '/../admin/renews.php');
-ipSyncAssert(strpos($apiSource, 'instantPayRecoverConfirmedRenewStatus($item)') !== false,
+ipSyncAssert(strpos($apiSource, 'instantPayRecoverConfirmedRenewStatus($item, $needsReview)') !== false,
     'status endpoint runs verified renewal reconciliation');
 ipSyncAssert(strpos($renewSource, "if(item.status === 'paid'){") !== false
     && strpos($renewSource, 'showStep(3);') !== false,
     'renew browser transitions to step 3 when poll returns paid');
 ipSyncAssert(strpos($adminSource, 'instantPaySyncPaidFromConfirmedCsv($index)') !== false,
     'admin manually approved renew syncs JSON status');
+
+$buyRow=$csvRow;
+$buyRow[9]='خرید';
+$buyRow[1]='demo';
+$buyItem=array_merge($waitingItem,['type'=>'خرید','subname'=>'demo']);
+ipWriteCsv($csvPath,$buyRow);
+file_put_contents($jsonPath,json_encode([$buyItem]));
+ipSyncAssert(instantPayRecoverConfirmedRenewStatus($buyItem,$review)===null && $review,'no purchase without proof');
+ipWriteProvision($locksDir,$buyRow,[
+    'state'=>'done','transaction_id'=>xuiPaymentRowTransactionId($buyRow),
+    'result'=>['ok'=>true,'link'=>$renewLink],
+]);
+ipSyncAssert(instantPayRecoverConfirmedRenewStatus(array_merge($buyItem,['subname'=>'other']))===null,'reject other subscription');
+ipSyncAssert((instantPayRecoverConfirmedRenewStatus($buyItem)['status']??'')==='paid','recover confirmed purchase on poll');
+ipWriteCsv($csvPath,$csvRow);
+file_put_contents($jsonPath,json_encode([$waitingItem]));
+ipWriteProvision($locksDir,$csvRow,[
+    'state'=>'done','transaction_id'=>xuiPaymentRowTransactionId($csvRow),
+    'result'=>['ok'=>true,'link'=>$renewLink,'renew_outcome'=>'reserved','user_renew_message'=>'رزرو شد'],
+]);
+ipSyncAssert((instantPayRecoverConfirmedRenewStatus($waitingItem)['renew_outcome']??'')==='reserved','preserve reservation on poll');
 
 @exec('rm -rf ' . escapeshellarg($tmpDir));
 putenv('PNV_INSTANT_PAYMENTS_PATH');

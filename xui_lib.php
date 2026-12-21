@@ -2976,6 +2976,7 @@ if(!function_exists('xuiConfigPath')){
         $stored = xuiRenewProvisionStoreRead($provisionKey);
 
         if(is_array($stored) && ($stored['state'] ?? '') === 'done' && is_array($stored['result'] ?? null)){
+            if(empty($stored['result']['ok'])) return ['ok'=>false,'code'=>'provision_not_verified','error'=>'نتیجه تمدید تایید نشد'];
             return array_merge($stored['result'], [
                 'ok' => true,
                 'already' => true,
@@ -3034,11 +3035,7 @@ if(!function_exists('xuiConfigPath')){
             return null;
         }
 
-        return [
-            'ok' => true,
-            'already' => true,
-            'link' => $row[7] ?? '',
-        ];
+        return ['ok'=>false,'code'=>'provision_not_verified','error'=>'نتیجه تمدید نامشخص است؛ بررسی دستی لازم است'];
     }
 
     function xuiRenewApproveFinalizeFromResult($index, array $row, $provisionKey, array $result, $already = true){
@@ -3048,6 +3045,9 @@ if(!function_exists('xuiConfigPath')){
             return ['ok' => false, 'error' => 'پرداخت پیدا نشد'];
         }
 
+        if(empty($result['ok']) || xuiPaymentRowProvisionKey($payments[$index]) !== $provisionKey){
+            return ['ok'=>false,'code'=>'provision_not_verified','error'=>'نتیجه یا شناسه سفارش تایید نشد؛ بررسی دستی لازم است'];
+        }
         $existingStore = xuiRenewProvisionStoreRead($provisionKey);
 
         if(!is_array($existingStore)){
@@ -4040,20 +4040,31 @@ if(!function_exists('xuiConfigPath')){
             }
         }
 
-        $handle = fopen(xuiPaymentsPath(), 'w');
-
-        if($handle === false){
-            return false;
+        $path=xuiPaymentsPath();
+        $tmp=$path.'.'.bin2hex(random_bytes(8)).'.tmp';
+        $handle=fopen($tmp,'xb');
+        if(!$handle) return false;
+        try{
+            if(!chmod($tmp,0600)) return false;
+            foreach($rows as $row){
+                if(fputcsv($handle,$row)===false) return false;
+            }
+            if(!fflush($handle) || !fclose($handle)) return false;
+            return rename($tmp,$path);
+        }finally{
+            if(is_resource($handle)) fclose($handle);
+            if(is_file($tmp)) @unlink($tmp);
         }
-
-        foreach($rows as $row){
-            fputcsv($handle, $row);
-        }
-
-        return fclose($handle);
     }
 
     function xuiApprovePaymentIndex($index, $typeHint = ''){
+        if(function_exists('instantPayWithStoreLock')){
+            return instantPayWithStoreLock(static fn()=>xuiApprovePaymentIndexGuarded($index,$typeHint));
+        }
+        return xuiApprovePaymentIndexGuarded($index,$typeHint);
+    }
+
+    function xuiApprovePaymentIndexGuarded($index, $typeHint){
         $index = intval($index);
         $payments = xuiLoadPayments();
 

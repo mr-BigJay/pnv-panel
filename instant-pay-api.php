@@ -29,6 +29,9 @@ if(!is_array($plans)){
 }
 
 if($action === 'status'){
+    session_write_close();
+    header('Cache-Control: no-store');
+
     $id = trim((string)($_GET['id'] ?? $_POST['id'] ?? ''));
     $item = instantPayGet($id);
 
@@ -44,12 +47,16 @@ if($action === 'status'){
     // existing Instant Pay JSON can be marked paid. Recover the SAME order from
     // verified provision evidence (no XUI writes or new payment confirmation).
     if(function_exists('instantPayRecoverConfirmedRenewStatus')){
-        $recovered = instantPayRecoverConfirmedRenewStatus($item);
+        $recovered = instantPayRecoverConfirmedRenewStatus($item, $needsReview);
 
         if(is_array($recovered)
             && ($recovered['id'] ?? '') === $id
             && ($recovered['status'] ?? '') === 'paid'){
             $publicItem = $recovered;
+        }elseif(!empty($needsReview)){
+            // Do not invite a second transfer while a confirmed invoice is under review.
+            $publicItem['status']='processing';
+            $publicItem['needs_review']=true;
         }
     }
 

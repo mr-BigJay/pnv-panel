@@ -108,3 +108,60 @@ function createPaymentOrbit(root, windowSeconds, getOrder) {
     reset();
     return {reset, update, tick, paid(callback) { finish = callback; complete(); }};
 }
+
+// Both fresh and resumed checkouts share a bounded status request.
+async function checkoutStatus(id){
+    const controller = new AbortController();
+    const timeout = setTimeout(()=>controller.abort(), 12000);
+    try {
+        const response = await fetch('instant-pay-api.php?action=status&id='+encodeURIComponent(id), {
+            credentials:'same-origin', cache:'no-store', signal:controller.signal
+        });
+        if(response.status===401) throw new Error('login');
+        if(response.status===404) throw new Error('missing');
+        const data = await response.json();
+        if(!response.ok || !data.ok || !data.item || data.item.id!==id) throw new Error('offline');
+        return data.item;
+    } finally { clearTimeout(timeout); }
+}
+function checkoutNotice(root, text, retry){
+    let note = root.querySelector('.payRecovery');
+    if(!note){
+        note = document.createElement('div');
+        note.className='payRecovery';
+        note.setAttribute('role','status');
+        note.style.cssText='padding:12px;line-height:2;font-size:13px;text-align:center;direction:rtl';
+        root.appendChild(note);
+    }
+    note.hidden=!text;
+    note.textContent=text;
+    if(!text)return;
+    const link=document.createElement('a');
+    link.href='support.php';
+    link.textContent='ارتباط با پشتیبانی';
+    link.style.cssText='display:block;color:#a6eac9;text-decoration:underline';
+    note.appendChild(link);
+    if(retry){
+        const button=document.createElement('button');
+        button.type='button';button.className='btnNext';button.textContent='بررسی دوباره وضعیت';
+        button.onclick=retry;note.appendChild(button);
+    }
+}
+function checkoutIssue(error){
+    return (error.message==='login'?'نشست شما تمام شد. دوباره وارد پنل شوید.':
+        error.message==='missing'?'سفارش پیدا نشد. از داشبورد پیگیری کنید.':
+        'ارتباط با پنل قطع شده. بررسی خودکار ادامه دارد.')+' اگر واریز کرده‌اید دوباره پرداخت نکنید.';
+}
+
+// Never retry a write automatically after an uncertain network response.
+async function checkoutPost(url,options){
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),30000);
+    try{
+        const response=await fetch(url,{...options,signal:controller.signal});
+        const text=await response.text();
+        return {ok:response.ok,status:response.status,text:async()=>text,json:async()=>JSON.parse(text)};
+    }catch(error){
+        throw new Error('پاسخ سرور دریافت نشد. برای بررسی وضعیت، صفحه را دوباره باز کنید. اگر واریز کرده‌اید دوباره پرداخت نکنید.');
+    }finally{clearTimeout(timeout)}
+}

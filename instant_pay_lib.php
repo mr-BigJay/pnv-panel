@@ -25,7 +25,8 @@ if(!function_exists('instantPayPath')){
         }
 
         $data = json_decode(file_get_contents($path), true);
-        return is_array($data) ? $data : [];
+        if(!is_array($data)) throw new RuntimeException('Invalid payment store');
+        return $data;
     }
 
     function instantPaySave($items){
@@ -50,9 +51,15 @@ if(!function_exists('instantPayPath')){
             return false;
         }
 
-        $written = file_put_contents(instantPayPath(), $json, LOCK_EX);
-
-        return $written !== false && $written >= strlen($json);
+        $path = instantPayPath();
+        $tmp = $path . '.' . bin2hex(random_bytes(8)) . '.tmp';
+        try{
+            if(file_put_contents($tmp,$json,LOCK_EX)!==strlen($json)) return false;
+            if(!chmod($tmp,0600)) return false;
+            return rename($tmp,$path);
+        }finally{
+            if(is_file($tmp)) @unlink($tmp);
+        }
     }
 
     function instantPayStoreLockPath(){
@@ -629,6 +636,12 @@ if(!function_exists('instantPayPath')){
      * ردیف‌های پرداخت آنیِ رها‌شده را از CSV حذف و لیست ادمین را تمیز می‌کند.
      */
     function instantPayPurgeStaleAdminRows($items = null){
+        return instantPayWithStoreLock(static function() use ($items){
+            return instantPayPurgeStaleAdminRowsLocked($items);
+        });
+    }
+
+    function instantPayPurgeStaleAdminRowsLocked($items = null){
         if($items === null){
             $items = instantPayExpireDue();
         }
@@ -1064,6 +1077,12 @@ if(!function_exists('instantPayPath')){
     }
 
     function instantPayExpireDue($items = null){
+        return instantPayWithStoreLock(static function() use ($items){
+            return instantPayExpireDueLocked($items);
+        });
+    }
+
+    function instantPayExpireDueLocked($items = null){
         if($items === null){
             $items = instantPayLoad();
         }
@@ -1096,6 +1115,12 @@ if(!function_exists('instantPayPath')){
      * لغو سفارش‌های waiting کاربر (انصراف / بازگشت).
      */
     function instantPayCancelUserWaiting($username, $id = null, $items = null){
+        return instantPayWithStoreLock(static function() use ($username, $id, $items){
+            return instantPayCancelUserWaitingLocked($username, $id, $items);
+        });
+    }
+
+    function instantPayCancelUserWaitingLocked($username, $id = null, $items = null){
         $username = trim((string)$username);
         $id = $id !== null ? trim((string)$id) : null;
 
@@ -1197,8 +1222,14 @@ if(!function_exists('instantPayPath')){
      * tracking alone must never confirm a different/newer order.
      */
     function instantPayRenewOrderBindsCsv(array $item, array $row){
-        if(trim((string)($item['type'] ?? '')) !== 'تمدید'
-            || trim((string)($row[9] ?? '')) !== 'تمدید'
+        return ($item['type']??'')==='تمدید' && instantPayOrderBindsCsv($item,$row);
+    }
+
+    function instantPayOrderBindsCsv(array $item, array $row){
+        if(!in_array($item['type']??'', ['خرید','تمدید'], true)
+            || ($row[9]??'') !== $item['type']
+            || ($item['type']==='خرید' && trim($row[1]??'')!==trim($item['subname']??''))
+            || ($item['type']==='تمدید' && rtrim(trim($row[1]??''),'/')!==rtrim(trim($item['sub']??''),'/'))
             || !instantPayInstantOrderMatchesCsvRow($item, $row)){
             return false;
         }
@@ -1231,11 +1262,12 @@ if(!function_exists('instantPayPath')){
      * Reads existing CSV + provision evidence; never calls a mutating XUI API.
      * Returns a public paid item only when the order match is unique and verified.
      */
-    function instantPayRecoverConfirmedRenewStatus(array $item){
+    function instantPayRecoverConfirmedRenewStatus(array $item, &$needsReview = null){
+        $needsReview = false;
         $status = trim((string)($item['status'] ?? ''));
 
         if($status === 'paid' || $status === 'payment_received_provision_failed'
-            || trim((string)($item['type'] ?? '')) !== 'تمدید'
+            || !in_array($item['type']??'', ['خرید','تمدید'],true)
             || !function_exists('xuiLoadPayments')){
             return null;
         }
@@ -1248,7 +1280,7 @@ if(!function_exists('instantPayPath')){
                 continue;
             }
 
-            if(instantPayRenewOrderBindsCsv($item, $row)){
+            if(instantPayOrderBindsCsv($item, $row)){
                 $matches[] = $index;
 
                 if(count($matches) > 1){
@@ -1261,11 +1293,13 @@ if(!function_exists('instantPayPath')){
             return null;
         }
 
+        $needsReview = true;
         $sync = instantPaySyncPaidFromConfirmedCsv($matches[0]);
 
         if(!empty($sync['ok'])
             && is_array($sync['item'] ?? null)
             && ($sync['item']['id'] ?? '') === ($item['id'] ?? '')){
+            $needsReview = false;
             return $sync['item'];
         }
 
@@ -1273,7 +1307,7 @@ if(!function_exists('instantPayPath')){
     }
 
     function instantPayRenewProvisionEvidence(array $row, array $item){
-        if(trim((string)($row[9] ?? '')) !== 'تمدید'){
+        if(!in_array($row[9]??'', ['خرید','تمدید'],true)){
             return [
                 'ok' => false,
                 'code' => 'provision_not_verified',
@@ -1371,7 +1405,7 @@ if(!function_exists('instantPayPath')){
 
         $resultLink = trim((string)($result['link'] ?? ''));
 
-        if($resultLink !== '' && $resultLink !== $csvLink){
+        if(($row[9]==='خرید' && ($resultLink==='' || $storedTxn==='')) || ($resultLink !== '' && $resultLink !== $csvLink)){
             return [
                 'ok' => false,
                 'code' => 'order_binding_mismatch',
@@ -1410,7 +1444,7 @@ if(!function_exists('instantPayPath')){
         $matches = [];
 
         foreach($items as $i => $item){
-            if(is_array($item) && instantPayRenewOrderBindsCsv($item, $row)){
+            if(is_array($item) && instantPayOrderBindsCsv($item, $row)){
                 $matches[] = $i;
             }
         }
@@ -1589,6 +1623,15 @@ if(!function_exists('instantPayPath')){
 
         $saved = max(0, $baseRial - $amount);
         $ready = (($item['status'] ?? '') === 'paid');
+        // Older manual confirmations sometimes lost the reservation metadata.
+        if($ready && ($item['type']??'')==='تمدید' && empty($item['renew_outcome'])){
+            foreach(xuiLoadPayments() as $row){
+                if(!instantPayRenewOrderBindsCsv($item,$row)) continue;
+                $ev=instantPayRenewProvisionEvidence($row,$item);
+                if(!empty($ev['ok'])) instantPayApplyRenewProvisionMeta($item,$ev['result']);
+                break;
+            }
+        }
 
         return [
             'id' => $item['id'] ?? '',
@@ -1629,11 +1672,13 @@ if(!function_exists('instantPayPath')){
     }
 
     function instantPayGet($id){
-        $items = instantPayExpireDue();
+        // Poll an atomic snapshot without waiting for a slow provisioning request.
         $id = trim((string)$id);
-
-        foreach($items as $item){
+        foreach(instantPayLoad() as $item){
             if(($item['id'] ?? '') === $id){
+                if(($item['status']??'')==='waiting' && intval($item['expires_at']??0)<time()){
+                    $item['status']='expired';
+                }
                 return $item;
             }
         }
@@ -1642,6 +1687,12 @@ if(!function_exists('instantPayPath')){
     }
 
     function instantPayCreate($opts){
+        return instantPayWithStoreLock(static function() use ($opts){
+            return instantPayCreateLocked($opts);
+        });
+    }
+
+    function instantPayCreateLocked($opts){
         $username = trim((string)($opts['user'] ?? ''));
         $type = trim((string)($opts['type'] ?? 'خرید'));
         $planValue = trim((string)($opts['plan'] ?? ''));
@@ -1784,7 +1835,9 @@ if(!function_exists('instantPayPath')){
         $payments = xuiLoadPayments();
         $payments[] = $row;
         $csvIndex = count($payments) - 1;
-        xuiSavePayments($payments);
+        if(!xuiSavePayments($payments)){
+            return ['ok'=>false,'error'=>'ثبت فاکتور ناموفق بود. مبلغی واریز نکنید.'];
+        }
 
         $item = [
             'id' => instantPayNewId(),
@@ -1814,7 +1867,9 @@ if(!function_exists('instantPayPath')){
         ];
 
         $items[] = $item;
-        instantPaySave($items);
+        if(!instantPaySave($items)){
+            return ['ok'=>false,'error'=>'ثبت سفارش ناموفق بود. مبلغی واریز نکنید.'];
+        }
 
         // اطلاع تلگرام فقط بعد از تأیید پرداخت ارسال می‌شود (نه در شروع مهلت)
 
@@ -1984,7 +2039,7 @@ if(!function_exists('instantPayPath')){
         $items[$idx]['status'] = 'payment_received';
         $items[$idx]['payment_received_at'] = time();
         $items[$idx]['matched_amount'] = $matchedAmount;
-        $items[$idx]['matched_text'] = substr((string)($meta['text'] ?? ''), 0, 500);
+        $items[$idx]['matched_text'] = mb_strcut((string)($meta['text'] ?? ''), 0, 500, 'UTF-8');
         $items[$idx]['message'] = 'واریز تأیید شد؛ در حال فعال‌سازی اشتراک…';
 
         if(!instantPaySave($items)){
@@ -2079,7 +2134,7 @@ if(!function_exists('instantPayPath')){
         $items[$idx]['message'] = 'پرداخت تأیید شد';
         instantPayApplyRenewProvisionMeta($items[$idx], is_array($result) ? $result : []);
         $items[$idx]['matched_amount'] = intval($meta['amount'] ?? 0);
-        $items[$idx]['matched_text'] = substr((string)($meta['text'] ?? ''), 0, 500);
+        $items[$idx]['matched_text'] = mb_strcut((string)($meta['text'] ?? ''), 0, 500, 'UTF-8');
 
         if(!instantPaySave($items)){
             return [

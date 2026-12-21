@@ -219,6 +219,14 @@ if(isset($_POST['approve_payment'])){
             exit;
         }
 
+        if(function_exists('instantPaySyncPaidFromConfirmedCsv')){
+            $sync = instantPaySyncPaidFromConfirmedCsv($index);
+            if(empty($sync['ok'])){
+                $_SESSION['payment_error'] = 'اشتراک ساخته شد اما وضعیت سفارش همگام نشد. دوباره تایید نکنید.';
+                header('Location: ' . pnvAdminUrl('index.php?page=payments&per=' . $redirectPer));
+                exit;
+            }
+        }
         $_SESSION['payment_message'] = 'پرداخت تایید و اشتراک ساخته شد: ' . ($result['link'] ?? '');
         header('Location: ' . pnvAdminUrl('index.php?page=payments&per=' . $redirectPer));
         exit;

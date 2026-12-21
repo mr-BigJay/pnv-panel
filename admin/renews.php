@@ -225,23 +225,7 @@ exit;
 
 }
 
-if(isset($payments[$index])){
-
-$payments[$index][6]='تایید شد';
-$payments[$index][7]=$link;
-
-}
-
-$fp=fopen($paymentsFile,'w');
-
-foreach($payments as $p){
-fputcsv($fp,$p);
-}
-
-fclose($fp);
-
-$_SESSION['payment_message'] = 'تمدید تایید شد';
-$_SESSION['payment_message_detail'] = $link;
+$_SESSION['payment_error'] = 'اتصال به پنل تمدید فعال نیست. تایید انجام نشد. وضعیت واریز و اشتراک را بررسی کنید.';
 header('Location: ' . pnvAdminUrl('index.php?page=renews'));
 exit;
 

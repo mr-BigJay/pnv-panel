@@ -51,46 +51,41 @@ if(pendingCheckout){
         }, 1000);
     }
     if(orderId){
-        const checkStatus = function(){
-            fetch('instant-pay-api.php?action=status&id=' + encodeURIComponent(orderId), {
-                credentials: 'same-origin', cache: 'no-store'
-            })
-            .then(function(response){ return response.json(); })
-            .then(function(data){
-                if(!data.ok || !data.item){
-                    hidePaymentDetails();
-                    statusText.textContent =
-                        'وضعیت درخواست تغییر کرده است. وضعیت تازه را از داشبورد بررسی کنید.';
-                    return;
-                }
-                const item = data.item;
-                if(item.id !== orderId) return;
+        let retryTimer,checking=false;
+        const checkStatus=async function(){
+            if(checking)return;
+            clearTimeout(retryTimer);
+            checking=true;
+            const host=instantPay.hidden?pendingCheckout:instantPay;
+            try{
+                const item=await checkoutStatus(orderId);
+                checkoutNotice(host,'');
                 if(['payment_received','processing','paid'].includes(item.status)){
                     clearInterval(timerId);
-                    if(details) details.hidden = true;
-                    pendingCheckout.hidden = true;
-                    if(saved) originalPayment.hidden = false;
+                    if(details)details.hidden=true;
+                    pendingCheckout.hidden=true;
+                    if(saved) originalPayment.hidden=false;
                     else step2.appendChild(instantPay);
                     renderPay(item);
-                    if(item.status !== 'paid') setTimeout(checkStatus, 3000);
+                    startPayWatchers(item.id);
                     return;
                 }
-                if(details && item.status !== 'waiting'){
+                if(['failed','cancelled','payment_received_provision_failed'].includes(item.status)){
                     hidePaymentDetails();
-                    if(item.status === 'expired'){
-                        statusTitle.textContent = 'مهلت پرداخت به پایان رسید';
-                        statusText.textContent = 'اگر واریز کرده‌اید، منتظر بررسی پرداخت بمانید.';
-                    }
-                }
-                if(['failed', 'cancelled', 'payment_received_provision_failed'].includes(item.status)){
-                    hidePaymentDetails();
-                    statusText.textContent =
-                        'وضعیت پرداخت نیاز به پیگیری دارد. لطفاً با پشتیبانی تماس بگیرید.';
+                    statusText.textContent='وضعیت درخواست نیاز به پیگیری دارد.';
+                    checkoutNotice(pendingCheckout,'در صورت واریز، دوباره پرداخت نکنید. کد پیگیری '+(item.code||''));
                     return;
                 }
-                setTimeout(checkStatus, 3000);
-            })
-            .catch(function(){ setTimeout(checkStatus, 5000); });
+                if(item.status==='expired'){
+                    hidePaymentDetails();
+                    statusTitle.textContent='مهلت پرداخت به پایان رسید';
+                    statusText.textContent='در صورت واریز، منتظر بررسی بمانید و دوباره پرداخت نکنید.';
+                }
+                retryTimer=setTimeout(checkStatus,3000);
+            }catch(error){
+                checkoutNotice(host,checkoutIssue(error),checkStatus);
+                retryTimer=setTimeout(checkStatus,5000);
+            }finally{checking=false}
         };
         checkStatus();
     }

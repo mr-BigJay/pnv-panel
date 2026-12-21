@@ -55,7 +55,7 @@ public final class DirectRelay {
     }
     private static JSONObject request(Context c,JSONObject body)throws Exception{
         HttpsURLConnection h=(HttpsURLConnection)new URL(ENDPOINT).openConnection();
-        h.setInstanceFollowRedirects(false);h.setConnectTimeout(10000);h.setReadTimeout(90000);
+        h.setInstanceFollowRedirects(false);h.setConnectTimeout(10000);h.setReadTimeout("heartbeat".equals(body.optString("type"))?8000:90000);
         h.setRequestMethod("POST");h.setDoOutput(true);h.setRequestProperty("Content-Type","application/json; charset=utf-8");
         h.setRequestProperty("X-PNV-SMS-Key",key(c));h.setRequestProperty("Cache-Control","no-store");
         try{
@@ -136,7 +136,9 @@ public final class DirectRelay {
         JSONObject r=request(c,new JSONObject().put("type","sms").put("event_id",id).put("sender",sender).put("body",body).put("received_at",millis/1000));
         String status=r.optString("status");
         if(!id.equals(r.optString("event_id"))||(!"received".equals(status)&&!"duplicate".equals(status)))throw new Failure(0,"تأیید ثبت پیام دریافت نشد");
-        return status;
+        JSONObject execution=r.optJSONObject("execution");
+        if(execution==null)return "پیام در صندوق ثبت شد؛ نتیجه پرداخت را در پنل بررسی کنید.";
+        return paymentMessage(execution.optString("result","review"));
     }
     public static JSONObject feed(Context c,String view,int page)throws Exception{
         JSONObject r=request(c,new JSONObject().put("type","feed").put("view",view).put("page",page));
@@ -158,7 +160,7 @@ public final class DirectRelay {
     }
     public static String paymentMessage(String result){
         switch(result){
-            case "confirmed":return "واریز تأیید شد؛ خرید یا تمدید در پنل انجام شد.";
+            case "confirmed":return "واریز تأیید شد؛ وضعیت فعال‌سازی یا رزرو را در پنل ببینید.";
             case "already_confirmed":return "این سفارش قبلاً تأیید شده است؛ عملیات دوباره انجام نشد.";
             case "processing":case "previously_received":return "واریز ثبت شده؛ وضعیت عملیات را در پنل بررسی کنید.";
             case "provision_failed":return "واریز ثبت شد؛ فعال‌سازی اشتراک ناموفق بود. دوباره پرداخت نکنید.";
