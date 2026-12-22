@@ -8,7 +8,7 @@ function checkoutReceiptPath(array $order): string {
 function checkoutReceiptRecord(?array $order, string $user, string $event, string $kind): bool {
     if (!$order || $user === '' || ($order['user'] ?? '') !== $user ||
         empty($order['id']) || ($order['status'] ?? '') !== 'paid' ||
-        $event !== 'displayed') return false;
+        !in_array($event, ['displayed','returned'], true)) return false;
 
     if (($order['type'] ?? '') === 'خرید') {
         $expected = 'purchase';
@@ -37,8 +37,8 @@ function checkoutReceiptRecord(?array $order, string $user, string $event, strin
     } finally { fclose($lock); }
 }
 
-function checkoutReceiptBadge(array $row): string {
-    if (trim($row[6] ?? '') !== 'تایید شد' || !function_exists('instantPayOrderBindsCsv')) return '';
+function checkoutReceiptData(array $row): array {
+    if (trim($row[6] ?? '') !== 'تایید شد' || !function_exists('instantPayOrderBindsCsv')) return [];
     static $index = null;
     if ($index === null) {
         $index = [];
@@ -50,16 +50,31 @@ function checkoutReceiptBadge(array $row): string {
     foreach ($index[(int)($row[8] ?? 0)] ?? [] as $o) {
         if (instantPayOrderBindsCsv($o,$row)) $matches[] = $o;
     }
-    if (count($matches) !== 1) return '';
+    if (count($matches) !== 1) return [];
     $order = $matches[0];
     $path = checkoutReceiptPath($order);
     $data = is_file($path) ? json_decode(@file_get_contents($path) ?: '{}', true) : [];
-    $lines = [];
-    $clock = static fn($t) => (new DateTimeImmutable('@'.(int)$t))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y/m/d H:i:s');
-    foreach (['reserved'=>'رزرو','renewal'=>'تمدید','purchase'=>'خرید'] as $kind=>$label) {
-        if (!empty($data[$kind]['displayed'])) $lines[] = 'نمایش مرحله سوم · پیام '.$label.' در مرورگر · '.$clock($data[$kind]['displayed']);
+
+    return is_array($data) ? $data : [];
+}
+
+function checkoutReceiptBadge(array $row): string {
+    $data = checkoutReceiptData($row);
+    $html = '<small class="pnvReceipt" dir="ltr">';
+    foreach (['displayed'=>['index','نمایش پیام مرحله سوم'], 'returned'=>['check','کلیک روی بازگشت مرحله سوم']] as $event=>[$name,$label]) {
+        $times = [];
+        foreach (['reserved'=>'رزرو','renewal'=>'تمدید','purchase'=>'خرید'] as $kind=>$type) {
+            $at = $data[$kind][$event] ?? null;
+            if (is_int($at) && $at > 0) $times[$at] = $type;
+        }
+        $title = $label.' · ثبت نشده';
+        if ($times) {
+            $at = min(array_keys($times));
+            $clock = (new DateTimeImmutable('@'.$at))->setTimezone(new DateTimeZone('Asia/Tehran'));
+            $title = $label.' · '.$times[$at].' · '.$clock->format('Y/m/d H:i:s');
+        }
+        $html .= '<span role="checkbox" aria-readonly="true" aria-checked="'.($times ? 'true' : 'false')
+            .'" aria-label="'.$name.' · '.$title.'" title="'.$title.'">'.$name.'</span>';
     }
-    $color = $lines ? '#86efac' : '#b4c2d5';
-    return '<small dir="rtl" style="grid-column:1/-1;width:100%;font-size:11px;line-height:1.9;white-space:normal;color:'.$color.'">'
-        .($lines ? implode('<br>', $lines) : 'گزارش نمایش مرحله سوم ثبت نشده').'</small>';
+    return $html.'</small>';
 }

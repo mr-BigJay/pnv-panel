@@ -906,10 +906,10 @@ if($provisionDetail === '' && !empty($payStatusMeta['detail'] ?? '')){
 <span class="payPlanLine"><?php echo htmlspecialchars($planLine, ENT_QUOTES, 'UTF-8'); ?></span>
 <?= pnvOrderStamp($payWhen) ?>
 </div>
-<?php if (function_exists('checkoutReceiptBadge')) echo checkoutReceiptBadge($p); ?>
 <?php if($provisionDetail !== ''){ ?>
 <span class="payPlanLine" style="color:#b91c1c;margin-top:4px;display:block"><?php echo htmlspecialchars($provisionDetail, ENT_QUOTES, 'UTF-8'); ?></span>
 <?php } ?>
+<?php if (function_exists('checkoutReceiptBadge')) echo checkoutReceiptBadge($p); ?>
 </div>
 
 <div class="payActions">

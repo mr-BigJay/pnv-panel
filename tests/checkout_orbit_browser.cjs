@@ -22,6 +22,7 @@ async function checkout(browser, mode, resume) {
         const url = new URL(route.request().url());
         if (url.hostname !== 'localhost') return route.abort();
         const path = url.pathname.slice(1);
+        if (path === 'dashboard.php') return route.fulfill({body:'dashboard'});
         if (path === 'checkout-receipt.php') {
             assert.equal(route.request().headers()['x-checkout-receipt'],'1');
             receipts.push(Object.fromEntries(new URLSearchParams(route.request().postData())));
@@ -81,6 +82,13 @@ async function checkout(browser, mode, resume) {
     await page.waitForTimeout(1800);
     assert.deepEqual(receipts,[{id:'a',kind,event:'displayed'}]);
     assert.equal(await page.locator('#step3 .resultSuccessBanner button').count(),0);
+    await page.locator('#step3 a.orbitLink').evaluate(el=>el.addEventListener('click', e=>e.preventDefault()));
+    await page.locator('#step3 a.orbitLink').click({timeout:2000});
+    assert.equal(receipts.length,1);
+    const returned=page.waitForRequest(req=>req.url().endsWith('/checkout-receipt.php'),{timeout:3000});
+    await page.locator('.topBar .userBack').click({timeout:2000});
+    assert.deepEqual(Object.fromEntries(new URLSearchParams((await returned).postData())),{id:'a',kind,event:'returned'});
+    await page.waitForURL('**/dashboard.php',{timeout:3000});
     assert.deepEqual(errors,[]);
     console.log('PASS',mode,resume?'resume':'new');
 }

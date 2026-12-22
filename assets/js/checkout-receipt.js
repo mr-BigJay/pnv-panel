@@ -13,9 +13,21 @@
             clearInterval(timer);
             document.removeEventListener('visibilitychange', resetVisibility);
         };
-        dispose = stopWatching;
+        // Leave the return listener active after the display timer finishes.
+        const back = document.querySelector('.topBar a.userBack');
+        const onReturn = e => {
+            if (!e.isTrusted || e.defaultPrevented || !step.classList.contains('is-active')
+                || !message.isConnected || back.getAttribute('href') !== 'dashboard.php') return;
+            // Keepalive lets the normal navigation proceed immediately.
+            report('returned');
+        };
+        back?.addEventListener('click', onReturn);
+        dispose = () => {
+            stopWatching();
+            back?.removeEventListener('click', onReturn);
+        };
 
-        async function report() {
+        async function report(event) {
             for (const delay of [0, 1200, 3500]) {
                 if (delay) await new Promise(resolve => setTimeout(resolve,delay));
                 const abort = new AbortController();
@@ -24,7 +36,7 @@
                     const response = await fetch('checkout-receipt.php', {
                         method:'POST', credentials:'same-origin', keepalive:true,
                         headers:{'X-Checkout-Receipt':'1'},
-                        body:new URLSearchParams({id, kind, event:'displayed'}), signal:abort.signal
+                        body:new URLSearchParams({id, kind, event}), signal:abort.signal
                     });
                     if (response.status === 204) return true;
                     if (response.status >= 400 && response.status < 500) break;
@@ -62,7 +74,7 @@
             last = now;
             if (since != null && now-since >= 1000) {
                 stopWatching();
-                report();
+                report('displayed');
             }
         },150);
     };
