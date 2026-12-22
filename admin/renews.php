@@ -75,6 +75,9 @@ if (is_file(__DIR__ . '/../xui_lib.php')) {
     require_once __DIR__ . '/../xui_lib.php';
 }
 
+if (is_file(__DIR__ . '/../checkout_receipt_lib.php')) {
+    require_once __DIR__ . '/../checkout_receipt_lib.php';
+}
 if (is_file(__DIR__ . '/../instant_pay_lib.php')) {
     require_once __DIR__ . '/../instant_pay_lib.php';
 }
@@ -896,7 +899,7 @@ if($renewReserveDetail !== ''){
 <span class="renewPlanLine"><?php echo htmlspecialchars($planLine, ENT_QUOTES, 'UTF-8'); ?></span>
 <?= pnvOrderStamp($payWhen) ?>
 </div>
-<?php require_once dirname(__DIR__).'/checkout_receipt_lib.php'; echo checkoutReceiptBadge($p); ?>
+<?php if (function_exists('checkoutReceiptBadge')) echo checkoutReceiptBadge($p); ?>
 <?php if($provisionDetail !== ''){ ?>
 <span class="renewPlanLine" style="color:#b91c1c;margin-top:4px;display:block"><?php echo htmlspecialchars($provisionDetail, ENT_QUOTES, 'UTF-8'); ?></span>
 <?php } ?>
