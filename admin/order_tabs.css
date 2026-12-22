@@ -78,3 +78,15 @@ body.pnvUI .pnvOffer :is(.payPlanLine,.renewPlanLine){font-size:14px}
 body.pnvUI .pnvOffer .pnvStamp{font-size:11.5px;gap:0 5px}
 body.pnvUI .pnvStamp bdi{color:inherit;white-space:normal}
 body.pnvUI :is(.renewColPlan,.payColPlan)>:is(.renewPlanLine,.payPlanLine){grid-column:1/-1}
+/* Read-only receipt flags at the lower left of the order details. */
+.pnvReceipt{
+    grid-column:1/-1;display:flex;align-items:center;justify-content:flex-start;
+    width:100%;gap:10px;padding:4px 0 0;color:#aab4c2;
+    font:500 10px/1.4 system-ui,sans-serif;white-space:nowrap
+}
+.pnvReceipt [role="checkbox"]{display:inline-flex;align-items:center;gap:4px}
+.pnvReceipt [role="checkbox"]::before{
+    content:"";display:grid;place-items:center;box-sizing:border-box;
+    width:11px;height:11px;border:1px solid currentColor;border-radius:3px
+}
+.pnvReceipt [aria-checked="true"]::before{content:"✓";font:bold 10px/1 sans-serif}
