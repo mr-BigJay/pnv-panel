@@ -8,6 +8,7 @@ async function checkout(browser, mode, resume) {
     const page = await browser.newPage({viewport:{width:resume ? 320 : 390,height:844}});
     const errors = [];
     let offline = resume;
+    const receipts = [];
     page.on('pageerror', e => errors.push(e.message));
     const item = {id:'a', status:'waiting', remaining:1350, amount:2498450, plan:'تست', link:'https://demo.test/sub/a'};
     let html = execFileSync('php', ['-r',
@@ -21,6 +22,11 @@ async function checkout(browser, mode, resume) {
         const url = new URL(route.request().url());
         if (url.hostname !== 'localhost') return route.abort();
         const path = url.pathname.slice(1);
+        if (path === 'checkout-receipt.php') {
+            assert.equal(route.request().headers()['x-checkout-receipt'],'1');
+            receipts.push(Object.fromEntries(new URLSearchParams(route.request().postData())));
+            return route.fulfill({status:204});
+        }
         if (path === mode+'.php') return route.fulfill({body:html, contentType:'text/html; charset=utf-8'});
         if (path === 'instant-pay-api.php' && offline) {
             offline=false;
@@ -66,6 +72,17 @@ async function checkout(browser, mode, resume) {
     await page.locator('#step3').waitFor({timeout:2500});
     assert(await page.locator('#step3 .resultSuccessBanner').isVisible());
     if (!resume && mode==='renew') assert.match(await page.locator('#resultSuccessTitle').innerText(),/رزرو/);
+    assert.equal(receipts.length,0);
+    const kind = mode==='buy'?'purchase':resume?'renewal':'reserved';
+    await page.evaluate(()=>document.querySelector('.resultSuccessText').style.opacity='0');
+    await page.waitForTimeout(1400);
+    assert.deepEqual(receipts,[]);
+    await page.evaluate(()=>document.querySelector('.resultSuccessText').style.opacity='1');
+    await page.waitForTimeout(1800);
+    assert.deepEqual(receipts,[{id:'a',kind,event:'displayed'}]);
+    await page.getByRole('button',{name:'متوجه شدم'}).click({timeout:2000});
+    await page.getByText('✓ پیام را تأیید کردید').waitFor({timeout:2000});
+    assert.deepEqual(receipts[1],{id:'a',kind,event:'acknowledged'});
     assert.deepEqual(errors,[]);
     console.log('PASS',mode,resume?'resume':'new');
 }

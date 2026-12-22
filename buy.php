@@ -206,6 +206,7 @@ text-decoration:none;
 </div>
 
 <script src="assets/orbit/orbit.js?v=2"></script>
+<script src="assets/js/checkout-receipt.js?v=1"></script>
 <script>
 const plansData = <?php echo json_encode($plansUi, JSON_UNESCAPED_UNICODE); ?>;
 const cardsData = <?php echo json_encode($cardsUi, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
@@ -717,6 +718,7 @@ function renderPay(item){
         orbit.paid(function(confirmed){
             showStep(3);
             fillResult(confirmed);
+            window.trackCheckoutReceipt?.(confirmed, 'purchase');
             window.scrollTo({ top: 0, behavior: 'smooth' });
         });
         return;
