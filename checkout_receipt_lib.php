@@ -8,7 +8,7 @@ function checkoutReceiptPath(array $order): string {
 function checkoutReceiptRecord(?array $order, string $user, string $event, string $kind): bool {
     if (!$order || $user === '' || ($order['user'] ?? '') !== $user ||
         empty($order['id']) || ($order['status'] ?? '') !== 'paid' ||
-        !in_array($event, ['displayed','acknowledged'], true)) return false;
+        $event !== 'displayed') return false;
 
     if (($order['type'] ?? '') === 'خرید') {
         $expected = 'purchase';
@@ -57,10 +57,9 @@ function checkoutReceiptBadge(array $row): string {
     $lines = [];
     $clock = static fn($t) => (new DateTimeImmutable('@'.(int)$t))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y/m/d H:i:s');
     foreach (['reserved'=>'رزرو','renewal'=>'تمدید','purchase'=>'خرید'] as $kind=>$label) {
-        if (!empty($data[$kind]['displayed'])) $lines[] = 'نمایش پیام '.$label.' در مرورگر · '.$clock($data[$kind]['displayed']);
-        if (!empty($data[$kind]['acknowledged'])) $lines[] = 'کاربر «متوجه شدم» را زد · '.$label.' · '.$clock($data[$kind]['acknowledged']);
+        if (!empty($data[$kind]['displayed'])) $lines[] = 'نمایش مرحله سوم · پیام '.$label.' در مرورگر · '.$clock($data[$kind]['displayed']);
     }
     $color = $lines ? '#86efac' : '#b4c2d5';
     return '<small dir="rtl" style="grid-column:1/-1;width:100%;font-size:11px;line-height:1.9;white-space:normal;color:'.$color.'">'
-        .($lines ? implode('<br>', $lines) : 'گزارش نمایش پیام ثبت نشده').'</small>';
+        .($lines ? implode('<br>', $lines) : 'گزارش نمایش مرحله سوم ثبت نشده').'</small>';
 }

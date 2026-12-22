@@ -6,22 +6,16 @@
         const message = step?.querySelector('.resultSuccessText');
         if (!message || !order?.id || order.status !== 'paid') return;
         const id = order.id;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'orbitLink';
-        button.style.cssText = 'background:transparent;color:#a1fbd0;border:1px solid #38805d;font-family:inherit;cursor:pointer';
-        button.textContent = 'متوجه شدم';
-        message.after(button);
-        let timer, since, stopped = false;
+        let timer, since;
         const resetVisibility = () => { since = null; };
         document.addEventListener('visibilitychange', resetVisibility);
         const stopWatching = () => {
             clearInterval(timer);
             document.removeEventListener('visibilitychange', resetVisibility);
         };
-        dispose = () => { stopped = true; stopWatching(); button.remove(); };
+        dispose = stopWatching;
 
-        async function report(event) {
+        async function report() {
             for (const delay of [0, 1200, 3500]) {
                 if (delay) await new Promise(resolve => setTimeout(resolve,delay));
                 const abort = new AbortController();
@@ -30,7 +24,7 @@
                     const response = await fetch('checkout-receipt.php', {
                         method:'POST', credentials:'same-origin', keepalive:true,
                         headers:{'X-Checkout-Receipt':'1'},
-                        body:new URLSearchParams({id, kind, event}), signal:abort.signal
+                        body:new URLSearchParams({id, kind, event:'displayed'}), signal:abort.signal
                     });
                     if (response.status === 204) return true;
                     if (response.status >= 400 && response.status < 500) break;
@@ -39,16 +33,14 @@
             }
             return false;
         }
-        button.onclick = async () => {
-            if (button.disabled || stopped) return;
-            button.disabled = true;
-            button.textContent = 'در حال ثبت…';
-            const ok = await report('acknowledged');
-            button.textContent = ok ? '✓ پیام را تأیید کردید' : 'ثبت پاسخ نشد • تلاش دوباره';
-            button.disabled = ok;
-        };
         function visible() {
             if (document.visibilityState !== 'visible' || !step.classList.contains('is-active')) return false;
+            for (const selector of ['strong','span']) {
+                const part = message.querySelector(selector);
+                if (!part?.innerText.trim() || !part.getClientRects().length) return false;
+                const style = getComputedStyle(part);
+                if (style.visibility !== 'visible' || Number(style.opacity) < 0.9) return false;
+            }
             for (let el=message; el; el=el.parentElement) {
                 const css = getComputedStyle(el);
                 if (css.visibility !== 'visible' || Number(css.opacity) < 0.9) return false;
@@ -63,14 +55,14 @@
         }
         let last = 0;
         timer = setInterval(() => {
-            if (!button.isConnected || !step.classList.contains('is-active')) return dispose();
+            if (!message.isConnected || !step.classList.contains('is-active')) return dispose();
             const now = performance.now();
             if (now-last > 350 || !visible()) since = null;
             else if (since == null) since = now;
             last = now;
             if (since != null && now-since >= 1000) {
                 stopWatching();
-                report('displayed');
+                report();
             }
         },150);
     };

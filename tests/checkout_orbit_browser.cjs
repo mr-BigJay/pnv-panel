@@ -80,9 +80,7 @@ async function checkout(browser, mode, resume) {
     await page.evaluate(()=>document.querySelector('.resultSuccessText').style.opacity='1');
     await page.waitForTimeout(1800);
     assert.deepEqual(receipts,[{id:'a',kind,event:'displayed'}]);
-    await page.getByRole('button',{name:'متوجه شدم'}).click({timeout:2000});
-    await page.getByText('✓ پیام را تأیید کردید').waitFor({timeout:2000});
-    assert.deepEqual(receipts[1],{id:'a',kind,event:'acknowledged'});
+    assert.equal(await page.locator('#step3 .resultSuccessBanner button').count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS',mode,resume?'resume':'new');
 }
