@@ -1,0 +1,41 @@
+#profileHost .sh{box-sizing:border-box;width:min(620px,96vw);padding:0 16px 16px;max-height:90dvh;overflow-wrap:anywhere;background:#0e1929;color:#eff5ff;font:14px/1.7 PNVAdmin,Tahoma,sans-serif}
+.sh *{box-sizing:border-box}
+.sh header,.shInfo,.shHead,.shLink{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sh header{padding:14px 0;font-size:17px}
+.shInfo{padding:10px 12px;background:#17263a;border-radius:12px;color:#acbdd2;flex-wrap:wrap;font-size:13px}
+.shInfo bdi{margin-inline-start:5px;color:#fff}
+.shTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:12px}
+#profileHost .shTabs>input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#profileHost .shTabs>label{margin:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;background:#18283e;color:#e0eafa;border:1px solid #354c68;border-radius:13px;cursor:pointer;font-weight:600;position:sticky;top:0;z-index:3}
+.shTabs label span{background:#ffffff19;border-radius:8px;padding:0 6px;font-size:12px}
+#profileHost .shTabs>input:checked+label{background:#145fc2;color:white;border-color:#539fff;box-shadow:0 3px 12px #146ae42b}
+.shTabs input:focus-visible+label{outline:2px solid white}
+.shList{display:none;grid-column:1/-1;min-width:0}
+#sh-buys:checked~#list-buys,#sh-renews:checked~#list-renews,#sh-deposits:checked~#list-deposits{display:block}
+.shList article{border-radius:16px;border:1px solid #2c4058;background:#142034;padding:14px;margin-top:8px}
+.shHead strong{font-size:16px}
+.shBadge{border-radius:10px;padding:4px 9px;background:#392f25;color:#ffd192;font-size:12px}
+.shOk{background:#103937;color:#91edd2}
+.shGrid{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #ffffff24;margin-top:10px;padding-top:10px;text-align:center}
+.shGrid>div{padding-inline:6px;align-content:center}
+.shGrid>div+div{border-inline-start:1px solid #ffffff24}
+.shGrid strong{color:#92e9ca}
+.sh small{display:block;color:#aabed9;font-size:12px;margin-top:4px}
+.shLink{margin-top:12px;position:relative}
+#profileHost .shLink input{margin:0;min-width:0;flex:1;background:#0a1322;border:1px solid #324259;border-radius:10px;padding:9px;color:#dbeafe;font:13px/1.5 sans-serif}
+#profileHost .shLink :is(button,summary){background:#233852;color:#d9ebff;font:inherit;width:auto;border:0;border-radius:10px;padding:7px 12px;cursor:pointer;list-style:none}
+#profileHost .shLink details button{position:absolute;bottom:100%;left:0;background:#492635;color:#ffc4ca}
+@media(max-width:440px){
+ #profileHost .sh{padding:0 10px 10px;font-size:13px}
+ .shTabs{gap:4px}
+ #profileHost .shTabs>label{gap:3px;font-size:12px}
+ .shTabs label span{padding:0 4px;font-size:11px}
+ .shList article{padding:10px}
+ .shGrid>div{padding-inline:3px}
+ .sh small{font-size:11px}
+}
+@media(min-height:480px){
+ #profileHost .sh{height:min(740px,90dvh);display:flex;flex-direction:column}
+ .shTabs{flex:1;min-height:0;grid-template-rows:auto minmax(0,1fr)}
+ .shList{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#405875 transparent}
+}

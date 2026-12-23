@@ -29,7 +29,7 @@ if($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['clear_link'])){
     exit;
 }
 
-$usersFile = '../db/users.json';
+$usersFile = dirname(__DIR__).'/db/users.json';
 $paymentsFile = '../invoices/payments.csv';
 
 $users = [];
@@ -55,6 +55,14 @@ foreach($users as $u){
         break;
     }
 
+}
+
+// Support requests the complete profile. Keep the paginated users view separate.
+if(($_GET['all'] ?? '') === '1'){
+    header('Cache-Control: private, no-store');
+    require_once __DIR__.'/support-history.php';
+    pnvRenderSupportHistory($username, $userData ?? []);
+    exit;
 }
 
 $purchases = [];
@@ -134,7 +142,6 @@ usort($purchases, function($a, $b){
 });
 
 $page = intval($_GET['p'] ?? 1);
-$showAll = isset($_GET['all']) && $_GET['all'] === '1';
 
 if($page < 1){
     $page = 1;
@@ -144,15 +151,8 @@ $perPage = 5;
 $totalCount = count($purchases);
 $totalPages = max(1, (int)ceil($totalCount / $perPage));
 
-if($showAll){
-    $purchasesPage = $purchases;
-    $totalPages = 1;
-    $page = 1;
-}
-else{
-    $start = ($page - 1) * $perPage;
-    $purchasesPage = array_slice($purchases, $start, $perPage);
-}
+$start = ($page - 1) * $perPage;
+$purchasesPage = array_slice($purchases, $start, $perPage);
 
 function profileStatusClass($status){
 
@@ -279,7 +279,7 @@ function profileStatusClass($status){
 
     <?php } ?>
 
-    <?php if(!$showAll && $totalPages > 1){ ?>
+    <?php if($totalPages > 1){ ?>
 
     <div class="profilePagination">
 
