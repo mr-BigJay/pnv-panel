@@ -62,7 +62,9 @@ if(!$supportEmbedded){
 <link rel="stylesheet" href="<?php echo htmlspecialchars($cssHref, ENT_QUOTES, 'UTF-8'); ?>">
 <?php } ?>
 
-<div class="supportPage <?php echo $supportEmbedded ? 'supportEmbedded' : ''; ?> <?php echo $currentUser !== '' ? 'chat-active' : ''; ?>" id="supportPage">
+<link rel="stylesheet" href="/assets/support-webk/chat.css?v=1">
+<script type="module" src="/assets/support-webk/chat.js?v=1"></script>
+<div class="supportPage webk <?php echo $supportEmbedded ? 'supportEmbedded' : ''; ?> <?php echo $currentUser !== '' ? 'chat-active' : ''; ?>" id="supportPage">
 
 <aside class="msgSidebar" id="supportSidebar">
 

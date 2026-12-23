@@ -1,0 +1,115 @@
+/* Support only. Web K artwork is served from this directory. */
+.webk.webk {
+  --surface:#212121; --field:#2c2c2c; --ink:#f4f4f5; --muted:#aaa;
+  --accent:#8774e1; --out:#766ac8; --wall:#0f0f0f; --tint:#302946;
+  --pnv-surface:var(--surface); --pnv-surface-elevated:var(--field);
+  --pnv-accent:var(--accent); --pnv-in-bg:var(--surface); --pnv-out-bg:var(--out);
+  --pnv-text:var(--ink); --pnv-text-secondary:var(--muted);
+  --pnv-bubble-r-big:16px; --pnv-bubble-r-tight:5px; --pnv-icon-btn:44px;
+  color:var(--ink); min-width:0;
+}
+.webk.webk[data-pnv-theme=light] {
+  --surface:white; --field:#f4f4f5; --ink:#141414; --muted:#707579;
+  --accent:#3390ec; --out:#eeffde; --wall:#c3dfab; --tint:#93b882;
+}
+.webk.webk:is(.msgApp),.webk.webk .supportChatbox {
+  min-width:0;
+  background:linear-gradient(145deg,var(--wall),var(--tint) 48%,var(--wall))!important;
+  position:relative; isolation:isolate;
+}
+.webk.msgApp::before,.webk .supportChatbox::before {
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
+  background:var(--accent); opacity:.19;
+  mask:url(pattern.svg) center/510px auto repeat;
+}
+.webk[data-pnv-theme=light]::before,.webk[data-pnv-theme=light] .supportChatbox::before{background:#436432;opacity:.16}
+.webk.webk :is(.msgHeader,.supportChatTop,.msgSidebar,.msgSidebarHead,.wk-find){
+  background:var(--surface)!important;color:var(--ink);border:0;
+}
+.webk.webk .msgHeader {padding:7px 12px;min-height:56px;box-sizing:border-box;box-shadow:0 1px 3px #0002;gap:8px}
+.webk .msgHeaderInfo :is(h1,h2){font-size:16px;color:var(--ink);line-height:1.45}
+.webk .msgHeaderInfo p,.webk .chState{color:var(--muted);font-size:13px}
+.webk.webk .msgAvatar {width:42px;height:42px;flex:0 0 42px;border-radius:50%;background:linear-gradient(155deg,#6dc3ff,#4374d9);color:white}
+.webk.webk .msgConv .msgAvatar {width:52px;height:52px;flex-basis:52px;font-size:21px}
+.webk .msgConv:nth-child(3n) .msgAvatar{background:linear-gradient(#ffbd73,#f27659)}
+.webk .msgConv:nth-child(3n+1) .msgAvatar{background:linear-gradient(#96e6ac,#2cb69f)}
+.webk.webk .msgList{padding:5px;background:var(--surface)}
+.webk.webk .msgConv{border:0;border-radius:12px;padding:9px;gap:10px;background:transparent;color:var(--ink);margin:0}
+.webk .msgConv :is(.msgConvPreview,.msgConvTime){color:var(--muted)}
+.webk .msgConvName{color:inherit;font-size:15px}
+.webk.webk .msgConv:hover{background:var(--field)}
+.webk.webk .msgConv.active{background:var(--accent);color:white}
+.webk .msgConv.active :is(.msgConvPreview,.msgConvTime){color:#fff}
+.webk.webk .msgBadge{background:var(--accent);color:white;border-radius:20px}
+.webk .msgConv.active .msgBadge{background:white;color:var(--accent)}
+.webk.webk :is(.msgSearch,.chSearch,.wk-find input){border-radius:24px!important;border:0!important;background:var(--field)!important;color:var(--ink)!important;padding:9px 16px;min-width:0;font:inherit}
+.webk.webk :is(.supportMessages,.msgBody){
+  padding:12px max(14px, (100% - 720px)/2)!important;box-sizing:border-box;
+  background:transparent!important;scrollbar-width:thin;scrollbar-color:#8886 transparent;
+  overscroll-behavior:contain;direction:ltr;gap:0;
+}
+.webk.webk :is(.msgBubble,.chBubble){
+  max-width:min(84%,510px)!important;width:fit-content;box-sizing:border-box;min-width:64px;
+  background:var(--surface);color:var(--ink);box-shadow:0 1px 2px #0002;
+  flex:none;align-self:flex-start;border:0;overflow-wrap:anywhere;direction:rtl;
+}
+.webk.webk :is(.pnv-out,.chBubble.own){background:var(--out);align-self:flex-end}
+.webk :is(.msgText,.chText){font-size:15px;line-height:1.55;color:inherit;overflow-wrap:anywhere}
+.webk :is(.msgQuote,.chBubble>.chBtn:first-child){background:#8882;border-right:3px solid currentColor;color:inherit;border-radius:6px;max-width:100%;overflow-wrap:anywhere}
+.webk :is(.chMeta,.msgTime){font-size:11px;color:inherit;opacity:.78}
+.webk .msgImageLink img,.webk .chBubble img{border-radius:11px;max-width:100%;object-fit:contain}
+.webk.webk :is(.pnv-date-divider,.chDate){background:#0005;color:white;font-size:12px;border-radius:20px;padding:4px 12px;align-self:center;direction:rtl}
+.webk.webk :is(.msgComposer,.supportSendbox){
+  background:transparent!important;border:0!important;position:relative;
+  padding:6px max(8px, (100% - 736px)/2) max(10px,env(safe-area-inset-bottom))!important;
+  box-sizing:border-box;flex-shrink:0;
+}
+.webk.webk .msgComposerInner {background:transparent!important;min-width:0;width:100%;margin:auto}
+.webk.webk .msgComposerRow {background:var(--surface)!important;direction:ltr;border:0;border-radius:24px;box-shadow:0 2px 6px #0002;padding:4px;box-sizing:border-box}
+.webk.webk .msgComposerRow textarea{color:var(--ink)!important;background:transparent!important;border:0!important;direction:rtl;min-width:0;font-size:16px}
+.webk.webk :is(.msgIconBtn,.wk-btn,.pnv-topbar-back){color:var(--muted)!important;background:transparent!important;border:none!important;font-size:0!important;padding:0!important;cursor:pointer}
+.webk.webk :is(.msgIconBtn--send,.msgIconBtn--mic,.wk-jump){background:var(--accent)!important;color:white!important;border-radius:50%!important}
+.webk .msgIconBtn>*{display:none!important}
+.webk .msgIconBtn--attach{--icon:url(attach.svg)}
+.webk .msgIconBtn--mic{--icon:url(microphone_filled.svg)}
+.webk .msgIconBtn--send{--icon:url(send_filled.svg)}
+.webk .pnv-topbar-back{--icon:url(left.svg)}
+.webk .wk-search{--icon:url(search.svg)}
+.webk .wk-up{--icon:url(up.svg)}
+.webk .wk-down{--icon:url(down.svg)}
+.webk .wk-close{--icon:url(close.svg)}
+.webk .wk-jump{--icon:url(arrow_down.svg);position:absolute;right:14px;bottom:calc(100% + 6px);box-shadow:0 2px 7px #0004}
+.webk :is(.msgIconBtn,.pnv-topbar-back,.wk-btn,.msgChecks)::before{content:"";display:block;width:24px;height:24px;margin:auto;background:currentColor;mask:var(--icon) center/contain no-repeat;pointer-events:none}
+.webk .msgChecks.is-seen{--icon:url(2checks.svg)}
+.webk .msgChecks.is-sent{--icon:url(1check.svg)}
+.webk .msgChecks::before{width:17px;height:16px}
+.webk .msgChecks{font-size:0!important}
+.webk .msgChecks>*{display:none}
+.webk.webk .wk-btn{width:40px!important;height:40px;flex:0 0 40px;margin:0;border-radius:50%}
+.webk.webk .wk-btn:hover{color:var(--ink)!important;background:var(--field)!important}
+.webk.webk .wk-find{display:flex;align-items:center;padding:6px;flex:none;direction:rtl}
+.webk.webk .wk-find input{flex:1;width:0;padding:7px}
+.webk .wk-find output{direction:ltr;font-size:12px;padding:0 4px}
+.webk.webk :is(.wk-find,.wk-btn,.msgIconBtn,.msgComposerRow)[hidden]{display:none!important}
+.webk .wk-hit{outline:2px solid #ffc464;outline-offset:1px}
+.webk .voice-recording-waveform{width:100%;height:28px;min-width:0;--primary-color:var(--ink);--secondary-color:var(--muted)}
+.webk :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:480px){
+  .webk.webk .msgHeader{gap:4px;padding-inline:5px}
+  .webk .msgHeaderInfo{min-width:0;flex:1}
+  .webk .msgHeaderInfo :is(h1,h2,p){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .webk.webk .msgConv.active{background:transparent;color:var(--ink)}
+  .webk .msgConv.active :is(.msgConvPreview,.msgConvTime){color:var(--muted)}
+}
+.webk .wk-search{order:5}
+.webk .pnv-topbar-back::before{transform:scaleX(-1)}
+.webk .msgHeader .pnv-chat-theme-toggle{margin:0}
+.webk .pnv-bubble-footer{gap:4px}
+.webk.pnv-chat .msgSidebarHeadRow .msgMobileDashBackLabel{display:none}
+.webk.pnv-chat .msgSidebarHeadRow .msgMobileDashBackIcon{transform:scaleX(-1);font-size:21px}
+.webk.pnv-chat .msgSidebarHeadRow{gap:8px;align-items:center}
+.webk.pnv-chat .msgSidebarHeadRow .msgSidebarTitle{flex:1;min-width:0;font-size:16px}
+.webk.webk .msgConv,.webk.webk .msgSearch{box-sizing:border-box}
+.webk.webk .msgBubble[data-own="1"]:not(.pnv-in){align-self:flex-end;background:var(--out)}
+.webk.webk .msgBubble.pnv-out .msgChecks.is-seen{color:inherit}
+.webk.webk[data-pnv-theme=light] .msgBubble.pnv-out .msgChecks.is-seen{color:#40964b}
