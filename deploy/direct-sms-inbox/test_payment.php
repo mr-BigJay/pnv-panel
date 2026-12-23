@@ -44,8 +44,11 @@ check(dsPayDecision([$sameMinute],$p,$n,$at+21,86400)['result']==='unmatched_pay
 check(dsPayDecision([$sameMinute],$p,$n,$sameMinute['expires_at']+86401,86400)['result']==='unmatched_payment','expired grace remains enforced');
 $otherSameMinute=$sameMinute;$otherSameMinute['id']='other-same-minute';
 check(dsPayDecision([$sameMinute,$otherSameMinute],$p,$n,$now,86400)['result']==='ambiguous_payment','same-minute competing orders rejected');
-$wrong=$o;$wrong['card']='1111222233334444';
-check(dsPayDecision([$wrong],$p,$n,$now,86400)['result']==='unmatched_payment','wrong destination card rejected');
+$wrong=$o;$wrong['id']='other-card';$wrong['card']='1111222233334444';
+check(dsPayDecision([$wrong],$p,$n,$now,86400)['result']==='ready','unique order may use another registered receiving bank');
+check(dsPayDecision([$wrong,$o],$p,$n,$now,86400)['result']==='ambiguous_payment','checkout card cannot break an amount tie');
+$free=$wrong;$free['free_request']='free';
+check(dsPayDecision([$free],$p,$n,$now,86400)['result']==='unmatched_payment','free order never consumes a bank notice');
 $old=$o;$old['id']='used';$old['status']='paid';$old['paid_at']=$at+5;$old['matched_text']=$cardBody;
 check(dsPayDecision([$o,$old],$p,$n,$now,86400)['result']==='already_confirmed','legacy matching evidence prevents second order approval');
 $old['matched_text']='';
@@ -69,7 +72,7 @@ check(dsPayDecision([$panel,$panel2],$p,$n,$now,86400,$verified)['result']==='am
 $early=$panel;$early['paid_at']=$at-1;
 check(dsPayDecision([$early],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','renewal before bank notice not attributed');
 $foreign=$panel;$foreign['card']='1111222233334444';
-check(dsPayDecision([$foreign],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','different destination stays ambiguous');
+check(dsPayDecision([$foreign],$p,$n,$now,86400,$verified)['result']==='already_confirmed','verified panel renewal on another card is not executed again');
 $notSynced=$panel;unset($notSynced['provision_synced_at']);
 check(dsPayDecision([$notSynced],$p,$n,$now,86400,$verified)['result']==='ambiguous_payment','missing dashboard synchronization marker stays ambiguous');
 $invalid=$panel;$invalid['matched_text']='unparseable evidence';
@@ -237,6 +240,17 @@ check(dsPayExecute($bankKey,$manualBank,$now,$bankRuntime)['result']==='already_
 $bankFeedData=['view'=>'messages','page'=>1,'since'=>$at-300,'inbox'=>$bankState['messages']];
 $bankFeed=dsPayBuildVerifiedFeed($bankFeedData,['available'=>true,'orders'=>$bankOrders],$now,dsPayPolicy($bankState),[],fn()=>null,$txn,86400,dsPayProfiles($bankState));
 check($bankFeed['items'][0]['result']==='already_confirmed'&&$bankFeed['items'][0]['order']['id']==='newbank-order','multi-bank feed resolves status with correct destination profile');
+// Real receiver is the second registered bank. The checkout showed PostBank.
+$bankOrder['card']=$card;
+$bankOrder['status']='expired';
+$bankOrder['expires_at']=$at+1;
+$bankOrders=[$bankOrder];
+$bankState['payment_claims']=[];$bankCalls=0;
+check(dsPayExecute($bankKey,$bankEvent,$now+3600,$bankRuntime)['result']==='confirmed'&&$bankCalls===1,'cross-bank renewal within grace');
+check(dsPayExecute($bankKey,$manualBank,$now+3601,$bankRuntime)['result']==='already_confirmed'&&$bankCalls===1,'manual replay after cross-bank SMS cannot renew twice');
+$bankOrder['type']='خرید';$bankOrder['subname']=$bankRow[1];$bankRow[9]='خرید';
+$bankRows=[$bankRow];$bankOrders=[$bankOrder];$bankState['payment_claims']=[];$bankCalls=0;
+check(dsPayExecute($bankKey,$manualBank,$now+3600,$bankRuntime)['result']==='confirmed'&&$bankCalls===1,'verified manual cross-bank purchase');
 // V0.9: one four-field registration, authenticated acknowledgement and automatic eligibility.
 $syncState=dsInitial();$syncKey=dsPair($syncState,$at-300);
 dsPaySavePolicy($syncState,$account,$card,true,true,$at-200);

@@ -167,7 +167,7 @@ public final class DirectRelay {
             case "payment_disabled":return "پردازش مالی مستقیم در تنظیمات داشبورد فعال نیست.";
             case "bank_format_or_account":return "فرمت پیامک یا حساب مقصد با تنظیمات پردازش مطابقت ندارد.";
             case "payment_outside_window":return "تاریخ واقعی واریز خارج از بازه مجاز است.";
-            case "unmatched_payment":return "سفارش باز با مبلغ، کارت و زمان سازگار پیدا نشد.";
+            case "unmatched_payment":return "سفارش واجد شرایط با این مبلغ و زمان واریز پیدا نشد.";
             case "ambiguous_payment":return "تطبیق مبهم است؛ برای جلوگیری از تأیید اشتباه بررسی دستی لازم است.";
             case "order_binding_failed":return "تطبیق سفارش و رکورد پرداخت معتبر نیست؛ بررسی مدیر لازم است.";
             case "previous_attempt":return "قبلاً تلاش شده یا نتیجه قطعی نیست؛ عملیات خودکار تکرار نشد.";
