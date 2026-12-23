@@ -343,6 +343,7 @@ text-decoration:none;
 </div>
 
 <script src="assets/orbit/orbit.js?v=2"></script>
+<script src="assets/js/checkout-free.js?v=1"></script>
 <script src="assets/js/checkout-receipt.js?v=2"></script>
 <script>
 const plansData = <?php echo json_encode($plansUi, JSON_UNESCAPED_UNICODE); ?>;
@@ -688,6 +689,8 @@ function updateContinueState(){
     const hasPlan = !!(selectedCategory && selectedPlan && planSelect && planSelect.value);
     const eligible = !hasCouponCheck.checked || !!(couponDiscounts && selectedPlan && couponDiscounts[planSelect.value]);
     toStep2Btn.disabled = !!(locked || !hasPlan || !eligible);
+    toStep2Btn.textContent = couponForPlan(selectedPlan)?.final === 0
+        ? 'ثبت تمدید رایگان' : 'ادامه ←';
 }
 
 function renderPlans(){
@@ -924,6 +927,10 @@ toStep2Btn.addEventListener('click', function(){
     const subInput = document.getElementById('subInput');
     if(subInput && !subInput.checkValidity()){ subInput.reportValidity(); return; }
     if(!planSelect.value){ alert('لطفا پلن را انتخاب کنید'); return; }
+    if(couponForPlan(selectedPlan)?.final === 0){
+        redeemFreePlan('تمدید', subInput.value.trim());
+        return;
+    }
     showStep(2);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 });

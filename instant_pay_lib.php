@@ -474,6 +474,7 @@ if(!function_exists('instantPayPath')){
      */
     function instantPayBuildAmountRial($baseRial, $code){
         $baseRial = intval($baseRial);
+        if($baseRial === 0) return 0;
         $code = intval($code);
 
         // تضمین تومان صحیح
@@ -1243,7 +1244,10 @@ if(!function_exists('instantPayPath')){
 
         if($created <= 0 || $csvCreated !== $created
             || $code <= 0 || $csvCode !== $code
-            || $amount <= 0 || $csvAmount !== $amount){
+            || $csvAmount !== $amount || $amount < 0
+            || ($amount === 0 && (empty($item['free_request']) || (string)($row[12] ?? '') !== '0'
+                || intval($row[11] ?? 0) !== 100 || empty($item['coupon_code'])
+                || strtoupper(trim($row[10] ?? '')) !== $item['coupon_code']))){
             return false;
         }
 
@@ -1531,7 +1535,7 @@ if(!function_exists('instantPayPath')){
         $items[$idx]['csv_index'] = $csvIndex;
         $items[$idx]['csv_purged'] = false;
         $items[$idx]['link'] = $link;
-        $items[$idx]['message'] = 'پرداخت تأیید شد';
+        $items[$idx]['message'] = !empty($items[$idx]['free_request']) ? 'تخفیف کامل اعمال شد' : 'پرداخت تأیید شد';
         $items[$idx]['provision_synced_at'] = time();
         instantPayApplyRenewProvisionMeta($items[$idx], is_array($evidence['result'] ?? null) ? $evidence['result'] : []);
 
@@ -1706,7 +1710,9 @@ if(!function_exists('instantPayPath')){
         $discountSource = trim((string)($opts['discount_source'] ?? ''));
         $discountFinalThousands = intval($opts['discount_final_thousands'] ?? 0);
 
-        if($username === '' || $planValue === '' || $card === ''){
+        $free = !empty($opts['free_order_id']) && !empty($opts['free_request'])
+            && $couponCode !== '' && $discountPercent === 100;
+        if($username === '' || $planValue === '' || (!$free && $card === '')){
             return ['ok' => false, 'error' => 'اطلاعات سفارش ناقص است'];
         }
 
@@ -1758,6 +1764,19 @@ if(!function_exists('instantPayPath')){
             }
         }
 
+        $priceThousands = intval($plan['price'] ?? 0);
+
+        if($discountFinalThousands > 0 && $discountSource === 'admin_discount'){
+            $priceThousands = max(0, $discountFinalThousands);
+        }
+        elseif($discountPercent > 0 && $discountPercent <= 100 && function_exists('couponApplyDiscountThousands')){
+            $priceThousands = couponApplyDiscountThousands($priceThousands, $discountPercent);
+        }
+
+        if($priceThousands < 0 || ($priceThousands === 0) !== $free){
+            return ['ok'=>false,'error'=>'مبلغ سفارش معتبر نیست. صفحه را تازه‌سازی و کد را دوباره بررسی کنید.'];
+        }
+
         $items = instantPayExpireDue();
 
         $createOpts = [
@@ -1773,7 +1792,7 @@ if(!function_exists('instantPayPath')){
             'discount_final_thousands' => $discountFinalThousands,
         ];
 
-        $reusable = instantPayFindReusableWaiting($username, $createOpts, $items);
+        $reusable = $free ? null : instantPayFindReusableWaiting($username, $createOpts, $items);
 
         if(is_array($reusable)){
             return [
@@ -1784,7 +1803,7 @@ if(!function_exists('instantPayPath')){
         }
 
         // فقط یک درخواست درحال‌انجام برای هر نوع (خرید/تمدید)
-        $items = instantPaySupersedeUserWaiting($username, $type, null, $items);
+        if(!$free) $items = instantPaySupersedeUserWaiting($username, $type, null, $items);
 
         $code = instantPayAllocateCode($items);
 
@@ -1792,18 +1811,9 @@ if(!function_exists('instantPayPath')){
             return ['ok' => false, 'error' => 'کد یکتا در دسترس نیست؛ کمی بعد دوباره تلاش کنید'];
         }
 
-        $priceThousands = intval($plan['price'] ?? 0);
-
-        if($discountFinalThousands > 0 && $discountSource === 'admin_discount'){
-            $priceThousands = max(0, $discountFinalThousands);
-        }
-        elseif($discountPercent > 0 && $discountPercent <= 100 && function_exists('couponApplyDiscountThousands')){
-            $priceThousands = couponApplyDiscountThousands($priceThousands, $discountPercent);
-        }
-
         $baseToman = instantPayBaseToman($priceThousands);
         $baseRial = instantPayBaseRial($priceThousands);
-        $amount = instantPayBuildAmountRial($baseRial, $code);
+        $amount = $free ? 0 : instantPayBuildAmountRial($baseRial, $code);
         $now = time();
         $expires = $now + instantPayWindowSeconds();
 
@@ -1840,7 +1850,7 @@ if(!function_exists('instantPayPath')){
         }
 
         $item = [
-            'id' => instantPayNewId(),
+            'id' => $free ? $opts['free_order_id'] : instantPayNewId(),
             'user' => $username,
             'type' => $type,
             'subname' => $subname,
@@ -1866,8 +1876,17 @@ if(!function_exists('instantPayPath')){
             'message' => ''
         ];
 
+        if($free) $item['free_request'] = $opts['free_request'];
         $items[] = $item;
         if(!instantPaySave($items)){
+            if($free){
+                // Under the store lock, remove only our uncommitted invoice.
+                $saved = xuiLoadPayments();
+                if(isset($saved[$csvIndex]) && instantPayOrderBindsCsv($item,$saved[$csvIndex])){
+                    array_splice($saved,$csvIndex,1);
+                    xuiSavePayments($saved);
+                }
+            }
             return ['ok'=>false,'error'=>'ثبت سفارش ناموفق بود. مبلغی واریز نکنید.'];
         }
 
@@ -2028,6 +2047,11 @@ if(!function_exists('instantPayPath')){
         // تاریخ/ساعت را برای لاگ پر می‌کنیم
         $payments = xuiLoadPayments();
 
+        if(!empty($found['free_request']) && (!isset($payments[$csvIndex])
+            || !instantPayOrderBindsCsv($found, $payments[$csvIndex]))){
+            return ['ok'=>false,'error'=>'تطبیق فاکتور رایگان ناموفق بود'];
+        }
+
         if(isset($payments[$csvIndex])){
             $nowParts = pnvNowParts();
             $payments[$csvIndex][4] = $meta['date'] ?? $nowParts['date'];
@@ -2131,7 +2155,7 @@ if(!function_exists('instantPayPath')){
         $items[$idx]['status'] = 'paid';
         $items[$idx]['paid_at'] = time();
         $items[$idx]['link'] = $result['link'] ?? ($found['sub'] ?? '');
-        $items[$idx]['message'] = 'پرداخت تأیید شد';
+        $items[$idx]['message'] = !empty($items[$idx]['free_request']) ? 'تخفیف کامل اعمال شد' : 'پرداخت تأیید شد';
         instantPayApplyRenewProvisionMeta($items[$idx], is_array($result) ? $result : []);
         $items[$idx]['matched_amount'] = intval($meta['amount'] ?? 0);
         $items[$idx]['matched_text'] = mb_strcut((string)($meta['text'] ?? ''), 0, 500, 'UTF-8');
@@ -2434,7 +2458,7 @@ if(!function_exists('instantPayPath')){
         $candidates = [];
 
         foreach($items as $item){
-            if(!instantPayItemMatchable($item, $now)){
+            if(!empty($item['free_request']) || !instantPayItemMatchable($item, $now)){
                 continue;
             }
 
@@ -2593,7 +2617,7 @@ if(!function_exists('instantPayPath')){
         $now = time();
 
         foreach($items as $item){
-            if(!instantPayItemMatchable($item, $now)){
+            if(!empty($item['free_request']) || !instantPayItemMatchable($item, $now)){
                 continue;
             }
 

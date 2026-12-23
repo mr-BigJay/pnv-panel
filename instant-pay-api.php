@@ -75,6 +75,17 @@ if($action === 'cancel'){
     exit;
 }
 
+if($action === 'redeem_free'){
+    if(($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || ($_SERVER['HTTP_X_PNV_CHECKOUT'] ?? '') !== 'free'){
+        http_response_code(403);
+        exit;
+    }
+    require_once __DIR__ . '/checkout_free.php';
+    header('Cache-Control: no-store');
+    echo json_encode(checkoutRedeemFree($username,$_POST,$plans),JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 if($action === 'create'){
     $input = $_POST;
 
