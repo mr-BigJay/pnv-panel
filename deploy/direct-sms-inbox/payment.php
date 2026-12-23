@@ -169,16 +169,17 @@ function dsPayNotice(string $body,array $policy,?int $reference=null): ?array{
     // Keep the existing minute-based identity across SMS variants. Use an interval only when seconds are absent.
     return ['key'=>$key,'amount'=>$amount,'at'=>$at+($second??0),'latest_at'=>$at+($second??59),'date'=>$date,'time'=>$clock,'balance'=>$balance];
 }
-function dsPayOrderCard(array $o): string{return preg_replace('/[\s-]/u','',dsNormalize((string)($o['card']??'')))??'';}
+// The receiving profile was resolved from the actual bank notice. Checkout
+// card preference must never filter or break ties between same-amount orders.
 function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace,?callable $verifyPanelRenewal=null): array{
     $eligible=[];$used=[];$panelRenewed=[];$ambiguous=false;
     $at=$n['at'];$amount=$n['amount'];
     $latest=min($now,(int)($n['latest_at']??$at));
     foreach($orders as $o){
-        if(!is_array($o)||empty($o['id'])||dsOrderAmount($o)!==$amount)continue;
+        if(!is_array($o)||empty($o['id'])||!empty($o['free_request'])||dsOrderAmount($o)!==$amount)continue;
         $status=(string)($o['status']??'');
         $created=(int)($o['created_at']??0);$expiry=(int)($o['expires_at']??0);
-        $compatible=$created>0&&$created<=$latest&&$expiry>0&&$at<=$expiry+$grace&&dsPayOrderCard($o)===$p['card'];
+        $compatible=$created>0&&$created<=$latest&&$expiry>0&&$at<=$expiry+$grace;
         // A verified terminal CSV/provision record takes precedence over stale JSON, for both purchase and renewal.
         // This is a local read-only projection; no order, CSV, subscription or payment claim is changed.
         $panelProof=null;
@@ -207,7 +208,6 @@ function dsPayDecision(array $orders,array $p,array $n,int $now,int $grace,?call
         // A minute-only SMS represents [HH:mm:00, HH:mm:59], not an exact second.
         // Never allow an order in a later minute, a future order, or an expired grace window.
         if(!in_array($status,['waiting','expired'],true)||$created<=0||$created>$latest||$expiry<=0||$at>$expiry+$grace||$now>$expiry+$grace)continue;
-        if(dsPayOrderCard($o)!==$p['card'])continue;
         $eligible[]=$o;
     }
     if(count($panelRenewed)>0){
