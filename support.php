@@ -48,7 +48,9 @@ html,body{margin:0;padding:0;background:#0b1220;color:#f1f5f9;height:100%;overfl
 </head>
 <body>
 
-<div class="msgApp msgApp--user">
+<link rel="stylesheet" href="/assets/support-webk/chat.css?v=1">
+<script type="module" src="/assets/support-webk/chat.js?v=1"></script>
+<div class="msgApp msgApp--user webk">
 
 <header class="msgHeader">
 <a href="dashboard.php" class="userBack" title="بازگشت">بازگشت</a>

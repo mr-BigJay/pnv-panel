@@ -1,0 +1,9 @@
+Telegram Web K by Eduard Kuzmenko and contributors, GPL v3 (see LICENSE.txt)
+https://github.com/morethanwords/tweb/tree/e37907d1a27e39f07743571e68fbf13aa803f7c7
+pattern.svg from public/assets/img, remaining SVGs from assets/icons.
+liveWaveform.ts from src/components/chat/voiceRecording and samplesPeak.ts
+from src/helpers/voiceRecorder are the original source for the adjacent JS files.
+To rebuild with Node 24, prepend the existing first-line comment to the output of
+require('node:module').stripTypeScriptTypes(source,{mode:'transform'}).
+chat.js and chat.css are local PNV integration code, GPL v3.
+This is an independent support interface. No Telegram service is used.
