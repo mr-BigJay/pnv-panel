@@ -90,3 +90,8 @@ body.pnvUI :is(.renewColPlan,.payColPlan)>:is(.renewPlanLine,.payPlanLine){grid-
     width:11px;height:11px;border:1px solid currentColor;border-radius:3px
 }
 .pnvReceipt [aria-checked="true"]::before{content:"✓";font:bold 10px/1 sans-serif}
+.pnvReceipt{flex-wrap:wrap}
+.pnvReceipt [role="checkbox"]{cursor:help;min-height:24px}
+.pnvReceipt [role="checkbox"]:focus::after{
+    content:attr(title);direction:rtl;white-space:normal;line-height:1.6
+}

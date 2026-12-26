@@ -344,7 +344,7 @@ text-decoration:none;
 
 <script src="assets/orbit/orbit.js?v=2"></script>
 <script src="assets/js/checkout-free.js?v=1"></script>
-<script src="assets/js/checkout-receipt.js?v=2"></script>
+<script src="assets/js/checkout-receipt.js?v=3" data-owner="<?= hash('sha256',$_SESSION['user']) ?>"></script>
 <script>
 const plansData = <?php echo json_encode($plansUi, JSON_UNESCAPED_UNICODE); ?>;
 const cardsData = <?php echo json_encode($cardsUi, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
@@ -1157,6 +1157,7 @@ function renderPay(item){
     }
     if(item.status === 'payment_received_provision_failed'){
         stopPayWatchers();
+        payPollTimer = setInterval(resumePaymentStatus,15000);
         instantStatus.hidden = false;
         instantStatus.textContent = 'واریز ثبت شد اما تحویل اشتراک تایید نشد.';
         checkoutNotice(instantPay,'دوباره پرداخت نکنید. کد پیگیری '+(item.code||''));
@@ -1237,12 +1238,15 @@ function startPayWatchers(id){
     pollPayStatus(id);
 }
 
-document.addEventListener('visibilitychange', function(){
-    if(!document.hidden && payPollTimer && currentPay){
+function resumePaymentStatus(){
+    if(document.hidden || !step2.classList.contains('is-active') || !currentPay?.id) return;
+    if(payPollTimer || currentPay.status === 'payment_received_provision_failed'){
         orbit.tick();
         pollPayStatus(currentPay.id);
     }
-});
+}
+document.addEventListener('visibilitychange',resumePaymentStatus);
+for(const event of ['online','pageshow','focus']) window.addEventListener(event,resumePaymentStatus);
 
 function showPayCreateError(msg){
     if(payCreating){
@@ -1435,7 +1439,7 @@ document.getElementById('copyLinkBtn').addEventListener('click', function(){ cop
 
 </script>
 <?php if($resumeCheckout !== null){ ?>
-<script src="assets/js/checkout-pending.js?v=4"></script>
+<script src="assets/js/checkout-pending.js?v=5"></script>
 <?php } ?>
 </body>
 </html>

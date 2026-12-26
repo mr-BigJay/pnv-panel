@@ -1,8 +1,63 @@
 (() => {
+    const scope = document.currentScript?.dataset.owner;
+    const prefix = 'pnv.receipt.' + scope + '.';
+    const pending = new Map();
+    const active = new Set();
+
+    async function send(key, entry) {
+        if (active.has(key)) return;
+        active.add(key);
+        const abort = new AbortController();
+        const timeout = setTimeout(()=>abort.abort(),6000);
+        try {
+            const {id,kind,event} = entry;
+            const response = await fetch('checkout-receipt.php', {
+                method:'POST', credentials:'same-origin', keepalive:true,
+                headers:{'X-Checkout-Receipt':'1'},
+                body:new URLSearchParams({id,kind,event}), signal:abort.signal
+            });
+            if ([204,400,404].includes(response.status)) {
+                pending.delete(key);
+                if (scope) localStorage.removeItem(key);
+            }
+        } catch (_) { /* Retry without delaying navigation. */ }
+        finally { clearTimeout(timeout); active.delete(key); }
+    }
+
+    function flush() {
+        try {
+            if (scope) for (const key of Object.keys(localStorage)) {
+                if (!key.startsWith(prefix)) continue;
+                const entry = JSON.parse(localStorage.getItem(key));
+                if (entry?.until > Date.now()) pending.set(key,entry);
+                else localStorage.removeItem(key);
+            }
+        } catch (_) { /* Storage may be disabled. */ }
+        const work = [];
+        for (const [key,entry] of pending) {
+            if (entry.until > Date.now()) work.push(send(key,entry));
+            else pending.delete(key);
+        }
+        return Promise.all(work);
+    }
+    function report(id,kind,event) {
+        const key = prefix + id + '.' + kind + '.' + event;
+        const entry = {id,kind,event,until:Date.now()+48*3600000};
+        pending.set(key,entry);
+        try { if (scope) localStorage.setItem(key,JSON.stringify(entry)); } catch (_) {}
+        send(key,entry);
+        for (const delay of [1500,8000,30000]) setTimeout(()=>{
+            if (pending.has(key)) send(key,entry);
+        },delay);
+    }
+    window.checkoutReceiptReady = flush();
+    for (const name of ['online','pageshow']) window.addEventListener(name,flush);
+    document.addEventListener('visibilitychange',()=>{ if (!document.hidden) flush(); });
+
     let dispose;
-    window.trackCheckoutReceipt = (order, kind) => {
+    window.trackCheckoutReceipt = (order, kind, dialog = null) => {
         if (dispose) dispose();
-        const step = document.getElementById('step3');
+        const step = dialog || document.getElementById('step3');
         const message = step?.querySelector('.resultSuccessText');
         if (!message || !order?.id || order.status !== 'paid') return;
         const id = order.id;
@@ -11,15 +66,20 @@
         document.addEventListener('visibilitychange', resetVisibility);
         const stopWatching = () => {
             clearInterval(timer);
+            timer = null;
             document.removeEventListener('visibilitychange', resetVisibility);
         };
         // Leave the return listener active after the display timer finishes.
-        const back = document.querySelector('.topBar a.userBack');
+        const back = dialog?.querySelector('[data-ack]') || document.querySelector('.topBar a.userBack');
         const onReturn = e => {
             if (!e.isTrusted || e.defaultPrevented || !step.classList.contains('is-active')
-                || !message.isConnected || back.getAttribute('href') !== 'dashboard.php') return;
+                || !message.isConnected || !dialog && back.getAttribute('href') !== 'dashboard.php') return;
             // Keepalive lets the normal navigation proceed immediately.
-            report('returned');
+            if (timer && visible()) {
+                stopWatching();
+                report(id,kind,'displayed');
+            }
+            report(id,kind,'returned');
         };
         back?.addEventListener('click', onReturn);
         dispose = () => {
@@ -27,24 +87,6 @@
             back?.removeEventListener('click', onReturn);
         };
 
-        async function report(event) {
-            for (const delay of [0, 1200, 3500]) {
-                if (delay) await new Promise(resolve => setTimeout(resolve,delay));
-                const abort = new AbortController();
-                const timeout = setTimeout(()=>abort.abort(),6000);
-                try {
-                    const response = await fetch('checkout-receipt.php', {
-                        method:'POST', credentials:'same-origin', keepalive:true,
-                        headers:{'X-Checkout-Receipt':'1'},
-                        body:new URLSearchParams({id, kind, event}), signal:abort.signal
-                    });
-                    if (response.status === 204) return true;
-                    if (response.status >= 400 && response.status < 500) break;
-                } catch (_) { /* A missing report must never block access to the subscription. */ }
-                finally { clearTimeout(timeout); }
-            }
-            return false;
-        }
         function visible() {
             if (document.visibilityState !== 'visible' || !step.classList.contains('is-active')) return false;
             for (const selector of ['strong','span']) {
@@ -74,7 +116,7 @@
             last = now;
             if (since != null && now-since >= 1000) {
                 stopWatching();
-                report('displayed');
+                report(id,kind,'displayed');
             }
         },150);
     };

@@ -52,6 +52,8 @@ if(pendingCheckout){
     }
     if(orderId){
         let retryTimer,checking=false;
+        let handedOff=false;
+        const resume=()=>{ if(!handedOff && !document.hidden) checkStatus(); };
         const checkStatus=async function(){
             if(checking)return;
             clearTimeout(retryTimer);
@@ -66,12 +68,14 @@ if(pendingCheckout){
                     pendingCheckout.hidden=true;
                     if(saved) originalPayment.hidden=false;
                     else step2.appendChild(instantPay);
+                    handedOff=true;
                     renderPay(item);
                     startPayWatchers(item.id);
                     return;
                 }
                 if(['failed','cancelled','payment_received_provision_failed'].includes(item.status)){
                     hidePaymentDetails();
+                    if(item.status==='payment_received_provision_failed') retryTimer=setTimeout(checkStatus,15000);
                     statusText.textContent='وضعیت درخواست نیاز به پیگیری دارد.';
                     checkoutNotice(pendingCheckout,'در صورت واریز، دوباره پرداخت نکنید. کد پیگیری '+(item.code||''));
                     return;
@@ -87,6 +91,8 @@ if(pendingCheckout){
                 retryTimer=setTimeout(checkStatus,5000);
             }finally{checking=false}
         };
+        document.addEventListener('visibilitychange',resume);
+        for(const name of ['pageshow','focus','online']) window.addEventListener(name,resume);
         checkStatus();
     }
 }
