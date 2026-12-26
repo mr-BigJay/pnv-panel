@@ -1276,5 +1276,22 @@ max-width:360px;
 })();
 </script>
 
+<style>
+#checkoutResult{box-sizing:border-box;width:min(92vw,400px);max-height:88dvh;overflow:auto;background:#111e30;color:#eef6ff;border:1px solid #32425a;border-radius:20px;padding:22px;font:inherit;line-height:1.9;text-align:right}
+#checkoutResult::backdrop{background:#030914ba}
+#checkoutResult strong{display:block;color:#81edba;font-size:17px}
+#checkoutResult span,#checkoutResult p{font-size:14px;overflow-wrap:anywhere}
+#checkoutResult small{color:#b4c6df;display:block;margin-bottom:16px}
+#checkoutResult a,#checkoutResult button{display:block;box-sizing:border-box;width:100%;text-align:center;font:inherit;text-decoration:none;padding:12px;border:0;border-radius:12px;background:#233551;color:inherit;cursor:pointer}
+#checkoutResult button{background:#1b60bc;margin-top:8px}
+</style>
+<dialog id="checkoutResult" dir="rtl" aria-labelledby="checkoutResultTitle">
+    <div class="resultSuccessText"><strong id="checkoutResultTitle"></strong><span></span></div>
+    <p></p><small></small>
+    <a href="subscriptions.php">مشاهده اشتراک</a>
+    <button type="button" data-ack autofocus>متوجه شدم</button>
+</dialog>
+<script src="assets/js/checkout-receipt.js?v=3" data-owner="<?= hash('sha256',$_SESSION['user']) ?>"></script>
+<script src="assets/js/checkout-results.js?v=1" data-owner="<?= hash('sha256',$_SESSION['user']) ?>"></script>
 </body>
 </html>

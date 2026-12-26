@@ -46,7 +46,10 @@ if($action === 'status'){
     // Manual admin approval updates the CSV/provision store before the user's
     // existing Instant Pay JSON can be marked paid. Recover the SAME order from
     // verified provision evidence (no XUI writes or new payment confirmation).
-    if(function_exists('instantPayRecoverConfirmedRenewStatus')){
+    if (($item['status'] ?? '') === 'payment_received_provision_failed') {
+        require_once __DIR__.'/checkout_receipt_lib.php';
+        $publicItem = checkoutRecoveredView($item) ?? $publicItem;
+    } elseif(function_exists('instantPayRecoverConfirmedRenewStatus')){
         $recovered = instantPayRecoverConfirmedRenewStatus($item, $needsReview);
 
         if(is_array($recovered)
