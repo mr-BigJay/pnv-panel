@@ -21,7 +21,7 @@ public final class DepositFilter {
     }
     private static final String NUM="(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,12})";
     private static final Pattern REFAH_HEADER=Pattern.compile("\\Aبانک[ \\t]+رفاه[ \\t]*(?:\\n|$)");
-    private static final Pattern REFAH_CREDIT=Pattern.compile("\\Aبانک[ \\t]+رفاه[ \\t]*\\n[ \\t]*حساب[ \\t]*[:：]?[ \\t]*[0-9]{6,24}[ \\t]*\\n[ \\t]*کارت[ \\t]*[:：]?[ \\t]*("+NUM+")[ \\t]*\\+[ \\t]*\\n[ \\t]*مانده[ \\t]*[:：]?[ \\t]*("+NUM+")[ \\t]*\\n[ \\t]*([0-9]{1,2})/([0-9]{1,2})[ \\t]*-[ \\t]*([0-9]{1,2}):([0-9]{2})[ \\t]*\\z");
+    private static final Pattern REFAH_CREDIT=Pattern.compile("\\Aبانک[ \\t]+رفاه[ \\t]*\\n[ \\t]*حساب[ \\t]*[:：]?[ \\t]*[0-9]{6,24}[ \\t]*\\n[ \\t]*(?:کارت|پل)[ \\t]*[:：]?[ \\t]*("+NUM+")[ \\t]*\\+[ \\t]*\\n[ \\t]*مانده[ \\t]*[:：]?[ \\t]*("+NUM+")[ \\t]*\\n[ \\t]*([0-9]{1,2})/([0-9]{1,2})[ \\t]*-[ \\t]*([0-9]{1,2}):([0-9]{2})[ \\t]*\\z");
     private static boolean refahCredit(String s){
         java.util.regex.Matcher m=REFAH_CREDIT.matcher(s);
         if(!m.matches())return false;
