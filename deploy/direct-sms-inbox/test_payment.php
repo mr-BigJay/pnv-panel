@@ -342,7 +342,7 @@ $refRuntime=[
  'orders'=>function()use(&$refOrders){return ['available'=>true,'orders'=>$refOrders];},
  'grace'=>fn()=>86400,
  'rows'=>function()use(&$refRows){return $refRows;},
- 'approve'=>function(string $id,array $meta)use(&$refOrders,&$refCalls,$refNow){
+ 'approve'=>function(string $id,array $meta)use(&$refOrders,&$refCalls,&$refNow){
     $refCalls++;
     foreach($refOrders as &$item)if($item['id']===$id){$item['status']='paid';$item['paid_at']=$refNow;$item['matched_text']=$meta['text'];}unset($item);
     return ['ok'=>true];
@@ -358,4 +358,20 @@ $nextOrder=$refOrder;$nextOrder['id']='next-year-order';$nextOrder['created_at']
 check(dsPayDecision([$refOrders[0],$nextOrder],$refBank,$nextNotice,$nextYear,86400)['result']==='ambiguous_payment','identical historical Refah notice cannot approve next-year order');
 $refOrders=[$nextOrder];$refRows[0][8]=$nextOrder['created_at'];
 check(dsPayExecute($refKey,$refManual,$nextYear,$refRuntime)['result']==='previous_attempt'&&$refCalls===1,'durable claim prevents replay even after order history removal');
+$polAt=pnvParseJalaliDateTime('1405/10/05 18:32');
+$polBody="بانک رفاه\nحساب$refAccount\nپل1,498,120+\nمانده1,923,033\n10/05-18:32";
+$pol=dsPayNotice($polBody,$refBank,$polAt+20);
+check(dsAmount($polBody)===1498120 && $pol['amount']===1498120 && $pol['balance']===1923033 && $pol['at']===$polAt,'POL credit and separate balance');
+check(dsAmount(str_replace('پل1,498,120','پل: ۱٬۴۹۸٬۱۲۰',$polBody))===1498120,'POL Persian digits');
+check(!dsDeposit(str_replace('+','-',$polBody))&&!dsDeposit($polBody."\nکارت2,000+")&&!dsDeposit(str_replace('پل','پلک',$polBody)),'reject debit, conflicting or unknown POL lines');
+check(!dsPayNotice($polBody,$refBank,$polAt+86401)&&!dsPayNotice(str_replace($refAccount,'987654321',$polBody),$refBank,$polAt+20),'POL time and account enforced');
+$refNow=$polAt+20;
+$refOrders=[array_replace($refOrder,['id'=>'pol-order','amount'=>1498120,'code'=>8120,'created_at'=>$polAt-60,'expires_at'=>$polAt+1800])];
+$refRows=[array_replace($refRow,[3=>'AUTO-8120',8=>$polAt-60,12=>1498120,13=>8120])];
+$refCalls=0;
+$polEvent=array_replace($refEvent,['event_id'=>str_repeat('8',64),'body'=>$polBody,'received_at'=>$refNow]);
+check(dsAccept($refState,$refKey,$polEvent,$refNow)[0]===200,'POL accepted at inbox');
+check(dsPayExecute($refKey,$polEvent,$refNow,$refRuntime)['result']==='confirmed'&&$refCalls===1,'POL approved once');
+$polManual=array_replace($refManual,['body'=>$polBody,'event_id'=>str_repeat('7',64)]);
+check(dsPayExecute($refKey,$polManual,$refNow,$refRuntime)['result']==='already_confirmed'&&$refCalls===1,'POL replay not credited twice');
 echo "ALL DIRECT PAYMENT TESTS PASSED\n";

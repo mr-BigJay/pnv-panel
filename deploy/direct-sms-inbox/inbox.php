@@ -61,7 +61,7 @@ function dsRefahHeader(string $s): bool{
 }
 function dsRefahFields(string $s): ?array{
     $num='(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,12})';
-    $pattern='/\Aبانک[ \t]+رفاه[ \t]*\n[ \t]*حساب[ \t]*[:：]?[ \t]*([0-9]{6,24})[ \t]*\n[ \t]*کارت[ \t]*[:：]?[ \t]*('.$num.')[ \t]*\+[ \t]*\n[ \t]*مانده[ \t]*[:：]?[ \t]*('.$num.')[ \t]*\n[ \t]*([0-9]{1,2})\/([0-9]{1,2})[ \t]*-[ \t]*([0-9]{1,2}):([0-9]{2})[ \t]*\z/u';
+    $pattern='/\Aبانک[ \t]+رفاه[ \t]*\n[ \t]*حساب[ \t]*[:：]?[ \t]*([0-9]{6,24})[ \t]*\n[ \t]*(?:کارت|پل)[ \t]*[:：]?[ \t]*('.$num.')[ \t]*\+[ \t]*\n[ \t]*مانده[ \t]*[:：]?[ \t]*('.$num.')[ \t]*\n[ \t]*([0-9]{1,2})\/([0-9]{1,2})[ \t]*-[ \t]*([0-9]{1,2}):([0-9]{2})[ \t]*\z/u';
     if(!preg_match($pattern,dsRefahText($s),$m))return null;
     $amount=(int)str_replace(',','',$m[2]);$balance=(int)str_replace(',','',$m[3]);
     $month=(int)$m[4];$day=(int)$m[5];$hour=(int)$m[6];$minute=(int)$m[7];
