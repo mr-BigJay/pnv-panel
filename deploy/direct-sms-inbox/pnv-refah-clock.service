@@ -1,0 +1,11 @@
+[Unit]
+Description=Recheck authenticated pending Refah deposits
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/html
+ExecStart=/usr/bin/php /opt/pnv-direct-sms/refah-clock.php run
+UMask=0077
+NoNewPrivileges=yes

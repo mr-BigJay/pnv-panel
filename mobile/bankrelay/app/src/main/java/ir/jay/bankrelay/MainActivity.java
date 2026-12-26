@@ -10,34 +10,217 @@ import android.telephony.*;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
+import static ir.jay.bankrelay.RelayUi.*;
 
 public class MainActivity extends Activity {
+    private int tab=HOME;
+    private Runnable back;
+    private boolean direct;
+    private void navigate(int target){
+        if(target==FEED){
+            startActivityForResult(new Intent(this,DepositConversationActivity.class),71);
+            return;
+        }
+        tab=target;back=null;
+        switch(tab){
+            case SETTINGS: settingsPage();break;
+            case BANKS: banks();break;
+            case QUEUE: queue();break;
+            default: dashboard();
+        }
+    }
+    @Override public void onBackPressed(){
+        if(direct&&back!=null)back.run();
+        else if(direct&&tab!=HOME)navigate(HOME);
+        else super.onBackPressed();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==71&&result==RESULT_OK&&data!=null)navigate(data.getIntExtra("tab",HOME));
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(direct&&code==72){
+            if(allowed())toast("مجوزها داده شد. برای شروع، فعال‌سازی را بزنید.");
+            else appSettings();
+            if(tab==HOME)dashboard();
+        }
+    }
+    private boolean allowed(){
+        return checkSelfPermission(Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED
+            && checkSelfPermission(Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED;
+    }
+    private void appSettings(){
+        try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
+        catch(Exception e){toast("تنظیمات برنامه را از تنظیمات گوشی باز کنید");}
+    }
+    private boolean flag(String key){return prefs.getBoolean(key,false);}
+    private String state(String key){return flag(key)?"روشن":"خاموش";}
+    private long stamp(String key){return prefs.getLong(key,0);}
+    private RelaySetup setup(){
+        boolean banks;
+        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT 1 FROM banks LIMIT 1",null)){
+            banks=c.moveToFirst();
+        }
+        return RelaySetup.state(DirectRelay.paired(this)&&flag("direct_tested"),allowed(),banks,
+            flag("enabled"),flag("recovery"),flag("direct_auto"));
+    }
+    private void activate(){
+        if(busy||setup()!=RelaySetup.ENABLE){dashboard();return;}
+        long now=System.currentTimeMillis();
+        prefs.edit().putBoolean("enabled",true).putBoolean("recovery",true).putBoolean("direct_auto",true)
+            .putLong("recovery_since",RelaySetup.since(flag("enabled")&&flag("recovery"),stamp("recovery_since"),now))
+            .putLong("direct_since",RelaySetup.since(flag("direct_auto"),stamp("direct_since"),now)).apply();
+        SendJob.schedule(this);dashboard();
+    }
+    private void master(){
+        if(setup()==RelaySetup.READY){
+            new AlertDialog.Builder(this).setTitle("توقف دریافت و ارسال؟")
+                .setMessage("دریافت، بازیابی و ارسال خودکار خاموش می‌شوند. پیام‌های قبلی در صف می‌مانند و با فعال‌سازی دوباره خودکار ارسال نمی‌شوند.")
+                .setNegativeButton("انصراف",null).setPositiveButton("توقف",(d,w)->{
+                    prefs.edit().putBoolean("enabled",false).putBoolean("recovery",false).putBoolean("direct_auto",false).apply();
+                    dashboard();
+                }).show();
+        }else new AlertDialog.Builder(this).setTitle("فعال‌سازی پیام‌رسان واریز")
+            .setMessage("دریافت و بازیابی پیامک‌های بانکی و ارسال خودکار به پنل روشن شود؟ پیام‌های قبلی در انتظار اتصال ارسال نمی‌شوند.")
+            .setNegativeButton("انصراف",null).setPositiveButton("فعال‌سازی",(d,w)->activate()).show();
+    }
+    private TextView card(String value,int color){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(14);t.setTextColor(color);
+        int p=dp(this,12);t.setBackground(shape(this,PANEL));t.setPadding(p,p,p,p);
+        t.setLineSpacing(dp(this,3),1f);t.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(this,6);
+        page.addView(t,lp);return t;
+    }
+    private void dashboard(){
+        screen("پیام‌رسان واریز");
+        RelaySetup current=setup();
+        String summary="دریافت "+state("enabled")+"   •   بازیابی "+state("recovery")+"\nارسال خودکار "+state("direct_auto");
+        card(summary,current==RelaySetup.READY?GREEN:WARN);
+        switch(current){
+            case CONNECT: button("اتصال به پنل و بررسی کلید",this::directConnection);break;
+            case PERMISSIONS: button("دادن مجوز دریافت و خواندن پیامک",()->requestPermissions(
+                new String[]{Manifest.permission.RECEIVE_SMS,Manifest.permission.READ_SMS},72));break;
+            case BANK: button("افزودن یا دریافت بانک از پنل",()->navigate(BANKS));break;
+            case ENABLE: button("فعال‌سازی دریافت، بازیابی و ارسال خودکار",this::master);break;
+            case READY: button("توقف دریافت و ارسال",this::master);break;
+        }
+        String error=prefs.getString("direct_error","");
+        if(!error.isEmpty())card("آخرین خطای ارتباط\n"+error,RED).setOnClickListener(v->directConnection());
+        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery(
+            "SELECT count(*),sum(status='awaiting_connection'),sum(status='rejected') FROM queue WHERE status!='sent'",null)){
+            if(c.moveToFirst()&&c.getInt(0)>0){
+                card("نیازمند پیگیری  "+c.getInt(0)+"  •  مشاهده صف ارسال\nارسال غیرفعال هنگام دریافت  "+c.getInt(1)+"  •  رد شده  "+c.getInt(2),WARN)
+                    .setOnClickListener(v->navigate(QUEUE));
+            }
+        }
+        card("آخرین تماس با پنل   "+relayClock(stamp("direct_last_contact"))
+            +"\nآخرین رویداد پیامک   "+relayClock(stamp("last_sms_broadcast"))
+            +"\nآخرین ثبت پیام در پنل   "+relayClock(stamp("last_direct_sent"))
+            +"\nآخرین بررسی صندوق   "+relayClock(stamp("inbox_success")),INK);
+        int battery=getSystemService(android.os.BatteryManager.class).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        boolean exempt=getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        boolean limited=android.os.Build.VERSION.SDK_INT>=28&&getSystemService(ActivityManager.class).isBackgroundRestricted();
+        card("باتری  "+(battery>=0&&battery<=100?battery+"٪":"—")+"   •   "+(limited?"پس‌زمینه محدود":exempt?"معاف از بهینه‌سازی":"بهینه‌سازی باتری روشن")
+            +"\nآخرین پایان کار پس‌زمینه   "+relayClock(stamp("last_job_finish")),limited||!exempt?WARN:MUTED)
+            .setOnClickListener(v->appSettings());
+        card(stamp("ui_paid_check")==0?"مشاهده آخرین تأیید پنل":
+            "آخرین تأیید پنل  "+relayClock(stamp("ui_paid"))+"\nآخرین بررسی  "+relayClock(stamp("ui_paid_check"))+"  •  به‌روزرسانی",MUTED)
+            .setOnClickListener(v->startActivityForResult(new Intent(this,DepositConversationActivity.class).putExtra("confirmed",true),71));
+        label("آخرین پیام‌های واریز در گوشی",17);
+        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,received,status FROM queue ORDER BY received DESC LIMIT 5",null)){
+            if(c.getCount()==0)label("هنوز پیام واریزی ثبت نشده است.",14);
+            while(c.moveToNext())card(c.getString(0)+"  •  "+relayClock(c.getLong(1))+"\n"+delivery(c.getString(2)),INK)
+                .setOnClickListener(v->navigate(QUEUE));
+        }
+        button("مشاهده واریزها و تأییدهای پنل",()->navigate(FEED));
+        button("تازه‌سازی وضعیت گوشی",this::dashboard);
+    }
+    private String delivery(String s){
+        switch(s){
+            case "sent":return "در صندوق پنل ثبت شد";
+            case "pending":return "در صف ارسال";
+            case "sending":return "در حال ارسال";
+            case "rejected":return "رد شده توسط پنل";
+            case "awaiting_connection":return "هنگام دریافت، ارسال آماده نبود؛ بررسی دستی لازم است";
+            default:return "وضعیت نامشخص";
+        }
+    }
+    private void settingsPage(){
+        tab=SETTINGS;back=null;
+        screen("تنظیمات");
+        label("پیامک‌های بانکی",17);
+        toggle("دریافت پیامک","enabled",Manifest.permission.RECEIVE_SMS);
+        toggle("بازیابی از صندوق","recovery",Manifest.permission.READ_SMS);
+        toggle("ارسال خودکار پیامک‌های جدید","direct_auto",null);
+        label("ارسال خودکار فقط پیام‌های جدید را پوشش می‌دهد. موارد قبلی را در صف ارسال بررسی کنید.",14);
+        label("پنل و دسترسی‌ها",17);
+        button("کلید و تست اتصال به پنل",this::directConnection);
+        button("مجوزها و تنظیمات باتری",this::appSettings);
+        label("عیب‌یابی",17);
+        button("گزارش دریافت و بررسی صندوق",this::diagnostics);
+        button("عیب‌یابی کامل و کپی گزارش",this::diagnose);
+        label("BankRelay Direct  1.0.0",13);
+    }
+    private void toggle(String title,String key,String permission){
+        Switch sw=new Switch(this);sw.setText(title);sw.setChecked(flag(key));sw.setTextColor(INK);
+        sw.setMinHeight(dp(this,54));page.addView(sw);
+        sw.setOnCheckedChangeListener((v,on)->{
+            if(on&&permission!=null&&checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED){
+                settingsPage();requestPermissions(new String[]{permission},12);toast("پس از دادن مجوز دوباره گزینه را روشن کنید");return;
+            }
+            if(on&&key.equals("direct_auto")&&(!DirectRelay.paired(this)||!flag("direct_tested"))){
+                settingsPage();toast("ابتدا اتصال به پنل را تست کنید");return;
+            }
+            SharedPreferences.Editor e=prefs.edit().putBoolean(key,on);
+            if(on)e.putLong(key.equals("direct_auto")?"direct_since":"recovery_since",System.currentTimeMillis());
+            e.apply();if(on)SendJob.schedule(this);
+        });
+    }
     private LinearLayout page;
     private SharedPreferences prefs;
     @Override public void onCreate(Bundle b) {
-        super.onCreate(b); prefs = getSharedPreferences("settings", 0); home();
-        if(prefs.getBoolean("enabled",false))SendJob.schedule(this);
+        direct=DirectRelay.mode(this);
+        if(direct)setTheme(android.R.style.Theme_Material_NoActionBar);
+        super.onCreate(b); prefs = getSharedPreferences("settings", 0); if(!direct)home();
+        if(!direct&&prefs.getBoolean("enabled",false))SendJob.schedule(this);
     }
     @Override protected void onResume(){
         super.onResume();
+        if(direct&&tab==HOME&&back==null)dashboard();
         if(DirectRelay.mode(this)&&prefs!=null&&prefs.getBoolean("enabled",false))SendJob.schedule(this);
     }
     private void screen(String title) {
         ScrollView scroll = new ScrollView(this);
         page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(28, 48, 28, 32); page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        scroll.addView(page); setContentView(scroll);
+        scroll.addView(page);
+        if(direct){
+            int pad=dp(this,14);
+            page.setPadding(pad,pad,pad,pad);
+            mount(this,scroll,tab,this::navigate);
+        }else setContentView(scroll);
         label(title, 25);
     }
-    private void label(String s, int size) { TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setPadding(0,16,0,16); page.addView(t); }
-    private void button(String title, Runnable run) { Button b = new Button(this); b.setText(title); b.setOnClickListener(v -> run.run()); page.addView(b); }
+    private void label(String s, int size) { TextView t = new TextView(this); t.setText(s); t.setTextSize(size); if(direct){
+            t.setTextColor(size>=17?INK:MUTED);
+            if(size>=17)t.setTypeface(null,android.graphics.Typeface.BOLD);
+            t.setPadding(0,dp(this,8),0,dp(this,8));
+        }else t.setPadding(0,16,0,16); page.addView(t); }
+    private void button(String title, Runnable run) { Button b = new Button(this);
+        if(direct){
+            style(b,title.startsWith("فعال‌سازی")?BLUE:PANEL);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(this,7);b.setLayoutParams(lp);
+        }
+        b.setText(title); b.setOnClickListener(v -> run.run()); page.addView(b); }
     private EditText field(String title, String value) {
         label(title, 14); EditText e = new EditText(this); e.setText(value); e.setSingleLine(true); page.addView(e); return e;
     }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private void home() {
+        if(direct){navigate(HOME);return;}
         screen("پیام‌رسان واریز");
-        label(DirectRelay.mode(this)?"نسخه ۰٫۹٫۳ Direct — ثبت و همگام‌سازی بانک‌ها\nبدون نیاز به حساب بله":"نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
+        label("نسخه آزمایشی ۰٫۴ — پیامک به بله\nابتدا ورود و پیام آزمایشی را انجام دهید.", 16);
         Switch active = new Switch(this); active.setText("دریافت پیامک بانک‌های ثبت‌شده");
         active.setChecked(prefs.getBoolean("enabled",false)); page.addView(active);
         active.setOnCheckedChangeListener((v,on) -> {
@@ -51,14 +234,15 @@ public class MainActivity extends Activity {
         });
         button("افزودن بانک", () -> bank(-1));
         button("بانک‌های من", this::banks);
-        if(DirectRelay.mode(this)){button("بازوی واریزها و تأییدها",()->startActivity(new Intent(this,DepositConversationActivity.class)));button("اتصال مستقیم به پنل",this::directConnection);}else button("مقصد بله", this::connection);
+        button("مقصد بله", this::connection);
         button("صف پیام‌ها", this::queue);
         button("عیب‌یابی کامل (Diagnose)", this::diagnose);
         button("گزارش دریافت و تنظیمات پیامک", this::diagnostics);
         label("فقط پیامک‌های جدید با فرستندهٔ مطابق و عبارت واریز وارد صف می‌شوند. رمز ورود و برداشت کنار گذاشته می‌شوند. اطلاعات بانک برای تطبیق مقصد با سفارش‌های پنل استفاده می‌شود.",14);
     }
     private void banks() {
-        screen("بانک‌های من"); button("بازگشت",this::home);
+        if(direct){tab=BANKS;back=null;}
+        screen("بانک‌های من"); if(!direct)button("بازگشت",this::home);
         if(DirectRelay.mode(this)){
             button("افزودن بانک",()->bank(-1));
             button("دریافت بانک‌ها از پنل",()->network(()->{
@@ -76,6 +260,7 @@ public class MainActivity extends Activity {
         }
     }
     private void directBank(long id){
+        back=this::banks;
         String name="",sender="",account="",card="",panelId="";
         if(id>=0)try(Store db=new Store(this); Cursor r=db.getReadableDatabase().rawQuery("SELECT name,sender,account,card,panel_id FROM banks WHERE _id=?",new String[]{Long.toString(id)})){
             if(r.moveToFirst()){name=r.getString(0);sender=r.getString(1);account=r.getString(2);card=r.getString(3);panelId=r.getString(4);}
@@ -130,14 +315,15 @@ public class MainActivity extends Activity {
         button("بازگشت",this::banks);
     }
     private void diagnose(){
+        if(direct)back=this::settingsPage;
         screen(DirectRelay.mode(this)?"عیب‌یابی دریافت و ارسال — Direct":"عیب‌یابی دریافت و ارسال — ۰٫۴");
-        button("بازگشت",this::home);
+        button("بازگشت",direct?this::settingsPage:this::home);
         label("صندوق و فیلترها بدون وارد کردن پیام به صف بررسی می‌شوند. وضعیت اتصال در گزارش بررسی می‌شود؛ پیام ارسال نمی‌شود. گزارش شامل متن پیامک، شماره کارت یا توکن نیست.",14);
         TextView result=new TextView(this);result.setTextSize(15);result.setTextIsSelectable(true);
-        Button run=new Button(this);run.setText("شروع عیب‌یابی");page.addView(run);
-        Button copy=new Button(this);copy.setText("کپی گزارش عیب‌یابی");copy.setEnabled(false);page.addView(copy);page.addView(result);
+        Button run=new Button(this);run.setText("شروع عیب‌یابی");if(direct)style(run,BLUE);page.addView(run);
+        Button copy=new Button(this);copy.setText("کپی گزارش عیب‌یابی");copy.setEnabled(false);if(direct)style(copy,PANEL);page.addView(copy);page.addView(result);
         copy.setOnClickListener(v->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("BankRelay Diagnose",result.getText()));toast("گزارش کپی شد");});
-        run.setOnClickListener(v->{run.setEnabled(false);copy.setEnabled(false);result.setText("در حال بررسی صندوق، فیلترها، صف و بله؛ ارتباط ممکن است تا حدود ۴۰ ثانیه طول بکشد…");
+        run.setOnClickListener(v->{run.setEnabled(false);copy.setEnabled(false);result.setText("در حال بررسی صندوق، فیلترها و صف؛ ارتباط ممکن است تا حدود ۴۰ ثانیه طول بکشد…");
             new Thread(()->{
                 String report;
                 try{report=RelayDiagnostics.run(getApplicationContext());}catch(Exception e){report="عیب‌یابی کامل نشد: "+e.getClass().getSimpleName();}
@@ -147,7 +333,8 @@ public class MainActivity extends Activity {
         });
     }
     private void diagnostics(){
-        screen("گزارش دریافت پیامک — ۰٫۴");button("بازگشت",this::home);button("تازه‌سازی",this::diagnostics);
+        if(direct)back=this::settingsPage;
+        screen("گزارش دریافت پیامک");button("بازگشت",direct?this::settingsPage:this::home);button("تازه‌سازی",this::diagnostics);
         label("مجوز دریافت: "+(checkSelfPermission(Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED?"دارد":"ندارد")+
           "\nمجوز خواندن صندوق: "+(checkSelfPermission(Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED?"دارد":"ندارد")+
           "\nدریافت: "+(prefs.getBoolean("enabled",false)?"روشن":"خاموش")+
@@ -157,13 +344,15 @@ public class MainActivity extends Activity {
         button("دادن مجوز پیامک",()->requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS,Manifest.permission.READ_SMS},12));
         button("تنظیمات برنامه و باتری",()->{try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}catch(Exception e){toast("تنظیمات برنامه را از تنظیمات گوشی باز کنید");}});
         label("در تنظیمات Poco، شروع خودکار پس‌زمینه را روشن و محدودیت باتری این برنامه را بردارید. اگر برنامه را توقف اجباری کنید، دوباره بازش کنید.",14);
+        if(!direct){
         Switch recovery=new Switch(this);recovery.setText("بازیابی پیامک‌های جدید از صندوق");recovery.setChecked(prefs.getBoolean("recovery",false));page.addView(recovery);
         label("بازیابی فقط از زمان روشن کردن این گزینه، حداکثر ۲۴ ساعت اخیر است. پیام‌های قدیمی‌تر ارسال نمی‌شوند. فقط پیامک بانک مطابق فیلتر وارد صف می‌شود. بررسی دوره‌ای تابع محدودیت‌های اندروید است.",14);
         recovery.setOnCheckedChangeListener((v,on)->{
             if(on&&checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED){recovery.setChecked(false);requestPermissions(new String[]{Manifest.permission.READ_SMS},12);toast("پس از دادن مجوز، بازیابی را روشن کنید");return;}
             prefs.edit().putBoolean("recovery",on).putLong("recovery_since",System.currentTimeMillis()).commit();if(on)SendJob.schedule(this);
         });
-        button("بررسی صندوق از زمان فعال‌سازی",()->{new Thread(()->{String result=InboxRecovery.scan(this);SendJob.schedule(this);runOnUiThread(()->{if(!isDestroyed()){toast(result);diagnostics();}});},"sms-recovery").start();});
+        }
+        button("بررسی صندوق از زمان فعال‌سازی",()->{LinearLayout origin=page;new Thread(()->{String result=InboxRecovery.scan(this);SendJob.schedule(this);runOnUiThread(()->{if(!isDestroyed()&&page==origin){toast(result);diagnostics();}});},"sms-recovery").start();});
         label("گزارش فقط فرستنده، سیم و علت پذیرش یا رد را نگه می‌دارد؛ متن پیامک ردشده ذخیره نمی‌شود.",14);
         try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT at,sender,detail FROM diagnostics ORDER BY _id DESC LIMIT 100",null)){
             if(c.getCount()==0)label("هنوز رویدادی ثبت نشده؛ بعد از نصب یک پیامک جدید دریافت کنید.",16);
@@ -174,11 +363,11 @@ public class MainActivity extends Activity {
     private boolean busy=false;
     interface Task { String run() throws Exception; }
     private void network(Task task,Runnable success) {
-        if(busy){toast("در حال ارتباط…");return;}busy=true;
+        if(busy){toast("در حال ارتباط…");return;}busy=true;LinearLayout origin=page;
         new Thread(()->{String result;boolean ok;
             try{result=task.run();ok=true;}catch(Exception e){result=DirectRelay.mode(this)?DirectRelay.failure(e):e instanceof BaleApi.RpcError?e.getMessage():"ارتباط یا پاسخ بله تأیید نشد. اینترنت و وضعیت حساب را بررسی کنید.";ok=false;}
             final String message=result;final boolean done=ok;
-            runOnUiThread(()->{busy=false;if(isFinishing()||isDestroyed())return;new AlertDialog.Builder(this).setMessage(message).setPositiveButton("باشه",null).show();if(done)success.run();});
+            runOnUiThread(()->{busy=false;if(isFinishing()||isDestroyed())return;new AlertDialog.Builder(this).setMessage(message).setPositiveButton("باشه",null).show();if(page==origin&&done)success.run();else if(direct&&tab==HOME&&back==null)dashboard();});
         },"bale-connect").start();
     }
     private void connection() {
@@ -210,6 +399,7 @@ public class MainActivity extends Activity {
     }
 
     private void directConnection(){
+        back=tab==HOME?this::home:this::settingsPage;
         screen("اتصال مستقیم به پنل");
         label("بدون بله • "+DirectRelay.ENDPOINT,14);
         label(DirectRelay.paired(this)?"کلید اتصال روی گوشی ذخیره شده":"کلید اتصال وارد نشده",16);
@@ -219,29 +409,33 @@ public class MainActivity extends Activity {
         key.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setSaveEnabled(false);
         button("ذخیره کلید و تست اتصال",()->{
             String value=key.getText().toString().trim();key.setText("");
-            network(()->{DirectRelay.pair(this,value);DirectRelay.test(this);return "تست موفق: پنل پاسخ ثبت غیرمالی را تأیید کرد. ارسال خودکار را روشن کنید.";},this::directConnection);
+            network(()->{DirectRelay.pair(this,value);prefs.edit().remove("ui_paid").remove("ui_paid_check").apply();DirectRelay.test(this);return "تست موفق: پنل پاسخ ثبت غیرمالی را تأیید کرد. ارسال خودکار را روشن کنید.";},this::directConnection);
         });
         button("تست اتصال بدون پیام مالی",()->network(()->{DirectRelay.test(this);if(prefs.getBoolean("enabled",false))SendJob.schedule(this);return "ارتباط مستقیم با پنل تأیید شد.";},this::directConnection));
-        Switch auto=new Switch(this);auto.setText("ارسال خودکار پیامک‌های جدید به پنل");auto.setChecked(prefs.getBoolean("direct_auto",false));page.addView(auto);
-        auto.setOnCheckedChangeListener((v,on)->{
-            if(on&&(!DirectRelay.paired(this)||!prefs.getBoolean("direct_tested",false))){auto.setChecked(false);toast("ابتدا اتصال را تست کنید");return;}
-            SharedPreferences.Editor edit=prefs.edit().putBoolean("direct_auto",on);
-            if(on)edit.putLong("direct_since",System.currentTimeMillis());
-            edit.commit();
-            if(on)SendJob.schedule(this);
-        });
+        button("تنظیمات ارسال خودکار • "+state("direct_auto"),()->navigate(SETTINGS));
         label("پیام‌های قبل از فعال‌سازی ارسال نمی‌شوند. پیام‌های جدید با شناسه ثابت ارسال می‌شوند و فقط پس از پاسخ ثبت سرور، ارسال‌شده محسوب می‌شوند. پردازش خرید و تمدید تابع تنظیمات مالی داشبورد است.",14);
-        button("بازگشت",this::home);
+        button("بازگشت",back);
+    }
+    private String relayClock(long ms){
+        return ms>0?android.text.format.DateFormat.format("MM/dd HH:mm:ss",ms).toString():"—";
     }
     private void queue() {
-        screen("صف پیام‌ها");button("بازگشت",this::home);button("تازه‌سازی",this::queue);
+        screen("صف پیام‌ها");if(!direct)button("بازگشت",this::home);button("تازه‌سازی",this::queue);
         if(DirectRelay.mode(this))button("بررسی صندوق و راه‌اندازی ارسال",()->{
             if(!prefs.getBoolean("enabled",false)){toast("ابتدا دریافت پیامک را روشن کنید.");return;}
             SendJob.schedule(this);toast("زمان‌بندی ارسال و بازیابی درخواست شد؛ نتیجه در گزارش عیب‌یابی.");
         });
-        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,body,received,target,status,error FROM queue ORDER BY _id DESC LIMIT 100",null)){
+        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,body,received,target,status,error,observed,queued,first_try,tries,broadcast,last_failure FROM queue ORDER BY _id DESC LIMIT 100",null)){
             if(c.getCount()==0)label("هنوز پیام واریزی در صف نیست.",16);
             while(c.moveToNext()) {
+                if(direct){
+                    String detail=c.getString(1)+"\n"+c.getString(5)+" "+c.getString(11)
+                        +"\nورود به صف "+relayClock(c.getLong(7))+" • اولین تلاش "+relayClock(c.getLong(8))+" • تعداد تلاش "+c.getInt(9);
+                    String status=c.getString(4);
+                    card(c.getString(0)+"  •  "+relayClock(c.getLong(2))+"\n"+delivery(status)+"  •  جزئیات","sent".equals(status)?GREEN:WARN)
+                        .setOnClickListener(v->new AlertDialog.Builder(this).setTitle("جزئیات پیامک").setMessage(detail).setPositiveButton("بستن",null).show());
+                    continue;
+                }
                 label(c.getString(0)+" • "+android.text.format.DateFormat.format("yyyy/MM/dd HH:mm",c.getLong(2)),17);
                 String state=c.getString(4);String title=state.equals("sent")?(DirectRelay.mode(this)?"ثبت در صندوق پنل تأیید شد":"ارسال به بله تأیید شد"):state.equals("rejected")?"پیام توسط پنل رد شد":state.equals("pending")?"در صف ارسال":state.equals("sending")?"در حال ارسال":state.equals("uncertain")?"نتیجه نامشخص — بله را بررسی کنید":"ارسال خودکار برای این پیام فعال نبوده";
                 label(title+" • "+c.getString(3),14);label(c.getString(1),16);if(!c.getString(5).isEmpty())label(c.getString(5),14);
