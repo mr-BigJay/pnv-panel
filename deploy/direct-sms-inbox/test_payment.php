@@ -348,6 +348,42 @@ $refRuntime=[
     return ['ok'=>true];
  }
 ];
+// Refah timestamps may lead the receiving device by a few seconds.
+$savedState=$refState;
+$early=$refEvent;
+$early['received_at']=$refAt-4;
+$refState['messages'][0]['received_at']=$refAt-4;
+$refState['messages'][0]['saved_at']=$refAt-2;
+$pending=dsPayExecute($refKey,$early,$refAt-2,$refRuntime);
+check($pending['result']==='clock_pending' && $pending['due_at']===$refAt && $refCalls===0,'4s skew held until bank minute');
+dsPayRecord($refState,$early['event_id'],$pending);
+check(dsPayClockRun($refAt-1,$refRuntime)===[] && !$refCalls,'no early approval');
+$held=$refState;
+$refState=json_decode(json_encode($held),true);
+check(dsPayClockRun($refAt,$refRuntime)===['confirmed'=>1] && $refCalls===1 && $refState['messages'][0]['execution']['result']==='confirmed','persistent queue approved at bank minute');
+check(!dsPayClockRun($refAt+1,$refRuntime)&&$refCalls===1,'repeat worker is a no-op');
+$refState=$held;
+check(dsPayClockRun($refNow,$refRuntime)===['already_confirmed'=>1] && $refCalls===1,'prior confirmation cannot re-provision');
+$refOrders=[$refOrder];$refCalls=0;
+$refState=$held;
+dsPair($refState,$refAt);
+check(dsPayClockRun($refAt,$refRuntime)===['clock_review'=>1]&&!$refCalls,'device rotation blocks queued event');
+$refState=$held;
+$refState['bank_profiles'][$refBank['id']]['auto']=false;
+check(dsPayClockRun($refAt,$refRuntime)===['clock_review'=>1]&&!$refCalls,'disabled bank blocks queued event');
+$refState=$held;
+$refOrders[0]['created_at']=$refAt-1;
+check(dsPayClockRun($refAt,$refRuntime)===['clock_review'=>1]&&!$refCalls,'cannot pay order created during delay');
+$refOrders=[$refOrder];$refState=$savedState;
+foreach([120=>'clock_pending',121=>'clock_review'] as $lag=>$code){
+    $edge=array_replace($early,['received_at'=>$refAt-$lag]);
+    check(dsPayExecute($refKey,$edge,$refAt-1,$refRuntime)['result']===$code&&!$refCalls,'skew limit '.$lag);
+}
+foreach([['sender'=>'UNKNOWN'],['body'=>str_replace($refAccount,'987654321',$refBody)]] as $bad){
+    check(dsPayExecute($refKey,array_replace($early,$bad),$refAt-1,$refRuntime)['result']==='bank_format_or_account'&&!$refCalls,'skew does not bypass sender or account');
+}
+check(dsPayExecute($refKey,$early,$refAt+1,$refRuntime)['result']==='confirmed'&&$refCalls===1,'delayed transport processed immediately when due');
+$refOrders=[$refOrder];$refState=$savedState;$refCalls=0;
 check(dsPayExecute($refKey,$refEvent,$refNow,$refRuntime)['result']==='confirmed'&&$refCalls===1,'Refah exact order approved once via existing engine');
 $refManual=['type'=>'manual_verified','bank_verified'=>true,'event_id'=>str_repeat('c',64),'body'=>$refBody];
 check(dsPayExecute($refKey,$refManual,$refNow,$refRuntime)['result']==='already_confirmed'&&$refCalls===1,'manual and automatic Refah notices deduplicate');

@@ -280,6 +280,60 @@ function dsPayResult(string $result,?array $o=null): array{
 function dsPayRecord(array &$s,string $id,array $result): void{
     foreach($s['messages'] as &$m){if(($m['id']??'')===$id){$m['execution']=$result;break;}}unset($m);
 }
+// Look ahead only to diagnose yearless Refah notices. Never advance the execution clock.
+function dsPayClockCandidate(array $profiles,string $body,string $sender,int $reference): ?array{
+    if($reference<=0 || !dsRefahHeader($body))return null;
+    $selection=dsPaySelectProfile($profiles,$body,$sender,$reference+86400);
+    if(!isset($selection['notice']) || $selection['notice']['at']<=$reference)return null;
+    return $selection;
+}
+
+function dsPayClockToken(array $device,array $policy,string $id): string{
+    return hash('sha256',serialize([$device,$policy,$id]));
+}
+
+function dsPayClockRun(int $now,?array $runtime=null): array{
+    $state=$runtime['state']??'dsState';
+    $jobs=$state(static function(array &$s)use($now){
+        return array_filter($s['messages'],static fn($m)=>
+            ($m['source']??'')==='sms' && ($m['execution']['result']??'')==='clock_pending'
+            && ($m['execution']['due_at']??PHP_INT_MAX)<=$now);
+    },false);
+    $counts=[];
+    foreach($jobs as $m){
+        $id=$m['id'];
+        $pending=$m['execution'];
+        $auth=static function(array $s)use($id,$pending): bool{
+            $p=dsPayProfiles($s)[$pending['bank_id']]??null;
+            if(!$p||empty($s['device'])||empty($p['auto'])||
+               !hash_equals($pending['binding'],dsPayClockToken($s['device'],$p,$id)))return false;
+            foreach($s['messages'] as $entry)if($entry['id']===$id)return ($entry['execution']??null)===$pending;
+            return false;
+        };
+        $profiles=$state(static fn(array &$s)=>$auth($s)?dsPayProfiles($s):null,false);
+        $reference=min($m['received_at'],$m['saved_at']);
+        $match=$profiles?dsPayClockCandidate($profiles,$m['body'],$m['sender'],$reference):null;
+        $result=dsPayResult('clock_review');
+        if($match && $match['policy']['id']===$pending['bank_id'] &&
+           $match['notice']['at']===$pending['due_at'] && $pending['due_at']-$reference<=120 &&
+           $now-$reference<=86400){
+            $result=dsPayProcess($auth,$match,$id,$m['body'],false,$now,$state,$runtime,$pending['due_at'],$reference);
+        }
+        $state(static function(array &$s)use($id,$pending,$result){
+            foreach($s['messages'] as &$row){
+                if($row['id']!==$id)continue;
+                $old=$row['execution']??[];
+                if($old===$pending || (($old['result']??'')==='processing' && isset($result['order']['id']) &&
+                   ($old['order']['id']??null)===$result['order']['id']))$row['execution']=$result;
+                break;
+            }
+        });
+        $code=$result['result'];
+        $counts[$code]=($counts[$code]??0)+1;
+    }
+    return $counts;
+}
+
 function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null): array{
     $type=$payload['type']??'';
     $manual=$type==='manual_verified'&&($payload['bank_verified']??false)===true;
@@ -290,7 +344,33 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     if($runtime===null)require_once '/var/www/html/instant_pay_lib.php';
     $reference=$manual?$now:min($now,(int)($payload['received_at']??$now));
     $selected=dsPaySelectProfile($profiles,$body,$manual?null:(string)($payload['sender']??''),$reference);
+    $authorized=static fn(array $s)=>dsAuth($s,$key);
+    $observed=null;
+    if(!$manual && ($selected['result']??'')==='bank_format_or_account'){
+        $candidate=dsPayClockCandidate($profiles,$body,(string)($payload['sender']??''),$reference);
+        if($candidate){
+            $policy=$candidate['policy'];
+            $due=$candidate['notice']['at'];
+            if(empty($policy['auto']))return dsPayResult('payment_disabled');
+            if($due-$reference>120)return dsPayResult('clock_review');
+            if($reference<$policy['enabled_at'])return dsPayResult('payment_outside_window');
+            if($due>$now){
+                $device=$state(static fn(array &$s)=>$authorized($s)?$s['device']:null,false);
+                if(!$device)return dsPayResult('review');
+                return dsPayResult('clock_pending')+['due_at'=>$due,'bank_id'=>$policy['id'],
+                    'binding'=>dsPayClockToken($device,$policy,$id)];
+            }
+            $selected=$candidate;
+            $observed=$reference;
+            $reference=$due;
+        }
+    }
     if(!isset($selected['policy']))return dsPayResult($selected['result']);
+    return dsPayProcess($authorized,$selected,$id,$body,$manual,$now,$state,$runtime,$reference,$observed);
+}
+
+function dsPayProcess(callable $authorized,array $selected,string $id,string $body,bool $manual,int $now,
+                      callable $state,?array $runtime,int $reference,?int $observed): array{
     $p=$selected['policy'];$n=$selected['notice'];
     if($manual?!$p['manual']:!$p['auto'])return dsPayResult('payment_disabled');
     if($runtime===null){
@@ -300,7 +380,7 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
     if($n['at']<$now-86400||$n['at']>$now||(!$manual&&$n['at']<$p['enabled_at']))return dsPayResult('payment_outside_window');
     // Persist a claim before entering the existing financial engine. No uncertain retry.
     // The existing store lock serializes direct calls with the legacy Instant Pay engine.
-    $result=$runtime['lock'](function()use($key,$p,$n,$id,$body,$manual,$now,$state,$runtime,$reference){
+    $result=$runtime['lock'](function()use($authorized,$p,$n,$id,$body,$manual,$now,$state,$runtime,$reference,$observed){
         $orders=$runtime['orders']();
         if(!$orders['available'])return dsPayResult('orders_unavailable');
         $rows=$runtime['rows']();
@@ -311,12 +391,14 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
             if(isset($decision['confirmation_basis']))$report['confirmation_basis']=$decision['confirmation_basis'];
             return $report;
         }
-        $o=$decision['order'];$idx=(int)($o['csv_index']??-1);
+        $o=$decision['order'];
+        if($observed!==null && $o['created_at']>$observed)return dsPayResult('clock_review');
+        $idx=(int)($o['csv_index']??-1);
         if($idx<0||!isset($rows[$idx])||!dsPayCsvMatches($o,$rows[$idx]))return dsPayResult('order_binding_failed');
         $matches=0;foreach($rows as $row)if(is_array($row)&&dsPayCsvMatches($o,$row))$matches++;
         if($matches!==1)return dsPayResult('order_binding_failed');
-        $claim=$state(function(array &$s)use($key,$p,$n,$id,$manual,$o){
-            if(!dsAuth($s,$key)||(dsPayProfiles($s)[$p['id']]??null)!==$p)return 'payment_disabled';
+        $claim=$state(function(array &$s)use($authorized,$p,$n,$id,$manual,$o){
+            if(!$authorized($s)||(dsPayProfiles($s)[$p['id']]??null)!==$p)return 'payment_disabled';
             if(isset($s['payment_claims'][$n['key']]))return 'previous_attempt';
             foreach($s['payment_claims']??[] as $old)if(($old['order_id']??'')===$o['id']||(isset($n['refah_fingerprint'],$old['refah_fingerprint'])&&hash_equals($n['refah_fingerprint'],$old['refah_fingerprint'])))return 'previous_attempt';
             if(count($s['payment_claims']??[])>=20000)return 'payment_ledger_full';
@@ -349,6 +431,7 @@ function dsPayExecute(string $key,array $payload,int $now,?array $runtime=null):
 }
 // Refresh the visible conversation from durable evidence only. Never dispatch or replay a payment on feed.
 function dsPayBuildVerifiedFeed(array $data,array $snapshot,int $now,array $policy,array $rows,callable $readStore,callable $transactionKey,int $grace,?array $profiles=null): array{
+    foreach($data['inbox']??[] as $i=>$entry)unset($data['inbox'][$i]['execution']['binding']);
     if(!$snapshot['available'])return dsBuildFeed($data,$snapshot,$now);
     $verify=fn(array $o)=>dsPayVerifiedPanelOrder($o,$rows,$readStore,$transactionKey,$now);
     if($data['view']==='confirmed'){
@@ -389,8 +472,26 @@ function dsPayBuildVerifiedFeed(array $data,array $snapshot,int $now,array $poli
 function dsPayDispatch(string $key,array $p,int $code,array $reply): array{
     if($code!==200||!in_array($p['type']??'',['sms','manual_verified'],true)||!in_array($reply['status']??'',['received','duplicate'],true))return $reply;
     try{
+        if($reply['status']==='duplicate'){
+            $previous=dsState(static function(array &$s)use($p,$key){
+                if(dsAuth($s,$key))foreach($s['messages'] as $m){
+                    if($m['id']===$p['event_id'] && ($m['execution']['result']??'')==='clock_pending')return $m['execution'];
+                }
+                return null;
+            },false);
+            if($previous)return $reply+['execution'=>dsPayResult('clock_pending')];
+        }
         $execution=dsPayExecute($key,$p,time());
+        if($execution['result']==='clock_pending' && $reply['status']==='duplicate'){
+            // A deduplicated copy can have a different ID and no durable message slot.
+            $stored=dsState(static function(array &$s)use($key,$p){
+                if(dsAuth($s,$key))foreach($s['messages'] as $m)if($m['id']===$p['event_id'])return true;
+                return false;
+            },false);
+            if(!$stored)return $reply+['execution'=>dsPayResult('review')];
+        }
         dsState(function(array &$s)use($key,$p,$execution){if(dsAuth($s,$key))dsPayRecord($s,(string)$p['event_id'],$execution);});
+        unset($execution['binding']);
         $reply['execution']=$execution;
     }catch(Throwable $e){error_log('direct payment execution: review required');$reply['execution']=dsPayResult('previous_attempt');}
     return $reply;

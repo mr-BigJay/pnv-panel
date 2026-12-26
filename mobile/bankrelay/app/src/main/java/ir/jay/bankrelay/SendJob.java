@@ -16,7 +16,7 @@ public class SendJob extends JobService {
     JobInfo.Builder b=new JobInfo.Builder(id,n).setPersisted(persisted);
     // Recovery must also scan while offline; sending itself remains network dependent.
     if(periodic)b.setPeriodic(15*60*1000L);
-    else b.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(1000);
+    else b.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(0);
     result=j.schedule(b.build());
     if(result==JobScheduler.RESULT_SUCCESS){
      failure=persisted?"":"ثبت بدون ماندگاری؛ پس از راه‌اندازی گوشی مجدداً ثبت می‌شود";
@@ -42,6 +42,24 @@ public class SendJob extends JobService {
    if(RelayScheduleRules.missing(j.getPendingJob(PERIODIC)!=null,activeJob,PERIODIC))submit(c,j,n,PERIODIC,true);
    if(RelayScheduleRules.missing(j.getPendingJob(IMMEDIATE)!=null,activeJob,IMMEDIATE)&&!running.get())submit(c,j,n,IMMEDIATE,false);
   }catch(RuntimeException e){c.getSharedPreferences("settings",0).edit().putString("job_schedule_error",e.getClass().getSimpleName()).apply();}
+ }
+ // A live deposit should not wait behind an old job in network backoff.
+ static synchronized void urgent(Context c){
+  if(running.get())return; // The active worker drains again after scanning the inbox.
+  JobScheduler scheduler=c.getSystemService(JobScheduler.class);
+  ComponentName service=new ComponentName(c,SendJob.class);
+  if(android.os.Build.VERSION.SDK_INT>=31){
+   try{
+    JobInfo job=new JobInfo.Builder(IMMEDIATE,service)
+      .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setExpedited(true).build();
+    if(scheduler.schedule(job)==JobScheduler.RESULT_SUCCESS){
+     DirectRelay.settings(c).edit().putString("job_schedule_"+IMMEDIATE,"OK فوری")
+       .putLong("last_schedule",System.currentTimeMillis()).apply();
+     return;
+    }
+   }catch(RuntimeException ignored){ /* Ordinary job below if quota/API is unavailable. */ }
+  }
+  submit(c,scheduler,service,IMMEDIATE,false);
  }
  private boolean pendingDirect(){
   if(!DirectRelay.mode(this)||!DirectRelay.ready(this)||!DirectRelay.settings(this).getBoolean("enabled",false))return false;
@@ -74,11 +92,12 @@ public class SendJob extends JobService {
  }
  public boolean onStopJob(JobParameters p){if(p.getJobId()==activeJob)stopped=true;return true;}
  private void drain(){
+  if(DirectRelay.mode(this)&&pendingDirect())drainDirect(false);
   try{InboxRecovery.scan(this);}
   catch(RuntimeException e){
    getSharedPreferences("settings",0).edit().putString("last_job_error","Inbox: "+e.getClass().getSimpleName()).apply();
   }
-  if(DirectRelay.mode(this)){drainDirect();return;}
+  if(DirectRelay.mode(this)){drainDirect(true);return;}
   if(!Vault.has(this))return;
   try(Store db=new Store(this)){
    // A prior process may have died after sending. Never retry those blindly.
@@ -101,7 +120,7 @@ public class SendJob extends JobService {
   }
  }
 
- private void drainDirect(){
+ private void drainDirect(boolean report){
   android.content.SharedPreferences p=DirectRelay.settings(this);
   if(!DirectRelay.paired(this)||!p.getBoolean("enabled",false))return;
   // A telemetry outage must not delay or prevent delivery of queued deposits.
@@ -114,14 +133,17 @@ public class SendJob extends JobService {
    db.getWritableDatabase().execSQL("UPDATE queue SET status='pending' WHERE target=? AND status='sending'",new Object[]{DirectRelay.TARGET});
    db.getWritableDatabase().execSQL("UPDATE queue SET status='awaiting_connection' WHERE target=? AND status='pending' AND received<?",new Object[]{DirectRelay.TARGET,p.getLong("direct_since",Long.MAX_VALUE)});
    for(int i=0;i<20&&!stopped&&DirectRelay.ready(this)&&p.getBoolean("enabled",false);i++){
-    long row,received;int failures;String id,sender,body;
-    try(Cursor c=db.getReadableDatabase().rawQuery("SELECT _id,fingerprint,sender,body,received,attempts FROM queue WHERE target=? AND status='pending' AND retry_at<=? ORDER BY _id LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(System.currentTimeMillis())})){
+    long row,received,observed,queued,first;int failures,tries;boolean broadcast;String id,sender,body;
+    try(Cursor c=db.getReadableDatabase().rawQuery("SELECT _id,fingerprint,sender,body,received,attempts,observed,queued,first_try,tries,broadcast FROM queue WHERE target=? AND status='pending' AND retry_at<=? ORDER BY (tries=0) DESC,_id LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(System.currentTimeMillis())})){
      if(!c.moveToFirst())break;row=c.getLong(0);id=c.getString(1);sender=c.getString(2);body=c.getString(3);received=c.getLong(4);failures=c.getInt(5);
+     observed=c.getLong(6);queued=c.getLong(7);first=c.getLong(8);tries=c.getInt(9)+1;broadcast=c.getInt(10)!=0;
     }
     ContentValues v=new ContentValues();v.put("status","sending");
+    if(first==0)first=System.currentTimeMillis();
+    v.put("first_try",first);v.put("tries",tries);
     if(db.getWritableDatabase().update("queue",v,"_id=? AND status='pending'",new String[]{""+row})!=1)continue;
     String status="pending",error="";
-    try{String ack=DirectRelay.send(this,id,sender,body,received);status="sent";error=ack;}
+    try{String ack=DirectRelay.send(this,id,sender,body,received,observed,queued,first,tries,broadcast);status="sent";error=ack;}
     catch(Exception e){
      error=DirectRelay.failure(e);p.edit().putString("direct_error",error).apply();
      if(e instanceof DirectRelay.Failure){int code=((DirectRelay.Failure)e).http;
@@ -132,6 +154,7 @@ public class SendJob extends JobService {
     v=new ContentValues();
     v.put("status",status);
     v.put("error",error);
+    if(!status.equals("sent"))v.put("last_failure",error);
     if(status.equals("pending")){
      v.put("attempts",failures+1);
      v.put("retry_at",System.currentTimeMillis()+RelayScheduleRules.retryDelay(failures+1));
@@ -140,7 +163,7 @@ public class SendJob extends JobService {
     }
     db.getWritableDatabase().update("queue",v,"_id=? AND status='sending'",new String[]{""+row});
    }
-   if(!stopped&&DirectRelay.ready(this)){
+   if(report&&!stopped&&DirectRelay.ready(this)){
     try{DirectRelay.heartbeat(this);}catch(Exception ignored){ /* Next periodic run refreshes health. */ }
    }
   }
