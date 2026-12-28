@@ -3,13 +3,14 @@ package ir.jay.bankrelay;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.*;
 import android.view.*;
 import android.widget.*;
 import java.util.function.IntConsumer;
 
 final class RelayUi {
-    static final int BG=0xff0f172a, PANEL=0xff1e293b, INK=0xffe2e8f0, MUTED=0xffacbed5,
-        BLUE=0xff2456ac, GREEN=0xff86efac, WARN=0xfffcd34d, RED=0xfffca5a5;
+    static final int BG=0xff091321, PANEL=0xff152438, INK=0xfff1f6ff, MUTED=0xffacbed5,
+        BLUE=0xff12625f, GREEN=0xff61edcc, WARN=0xfffcd34d, RED=0xfffca5a5;
     static final int HOME=0, FEED=1, BANKS=2, QUEUE=3, SETTINGS=4;
     private static final String[] titles={"خانه","واریزها","بانک‌ها","صف ارسال","تنظیمات"};
 
@@ -25,6 +26,35 @@ final class RelayUi {
         b.setBackground(shape(c,color));b.setPadding(dp(c,6),dp(c,6),dp(c,6),dp(c,6));
         b.setStateListAnimator(null);
     }
+    static final class Mark extends android.graphics.drawable.Drawable {
+        final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final int kind, size;
+        Mark(Context c,int k,int color){
+            size=dp(c,23);kind=k;pen.setColor(color);pen.setStyle(Paint.Style.STROKE);
+            pen.setStrokeWidth(1.6f);pen.setStrokeCap(Paint.Cap.ROUND);pen.setStrokeJoin(Paint.Join.ROUND);
+        }
+        public int getIntrinsicWidth(){return size;}
+        public int getIntrinsicHeight(){return size;}
+        public void setAlpha(int a){pen.setAlpha(a);}
+        public void setColorFilter(ColorFilter f){pen.setColorFilter(f);}
+        public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+        void line(Canvas c,float... xy){
+            Path p=new Path();p.moveTo(xy[0],xy[1]);
+            for(int i=2;i<xy.length;i+=2)p.lineTo(xy[i],xy[i+1]);
+            c.drawPath(p,pen);
+        }
+        public void draw(Canvas c){
+            c.save();c.translate(getBounds().left,getBounds().top);c.scale(size/24f,size/24f);
+            switch(kind){
+                case HOME:line(c,3,10,12,3,21,10,21,21,15,21,15,14,9,14,9,21,3,21,3,10);break;
+                case FEED:line(c,3,9,7,5,11,9);line(c,7,5,7,20);line(c,13,16,17,20,21,16);line(c,17,20,17,5);break;
+                case BANKS:line(c,2,9,12,3,22,9,2,9);for(int x=5;x<21;x+=7)line(c,x,12,x,17);line(c,3,20,21,20);break;
+                case QUEUE:for(int y=6;y<21;y+=6){line(c,3,y,4,y);line(c,8,y,21,y);}break;
+                case SETTINGS:for(int y=5;y<=19;y+=7){int x=y==12?16:8;line(c,3,y,x-2,y);c.drawCircle(x,y,2,pen);line(c,x+2,y,21,y);}break;
+            }
+            c.restore();
+        }
+    }
     static void mount(Activity a,View body,int selected,IntConsumer select){
         a.getWindow().setStatusBarColor(BG);
         a.getWindow().setNavigationBarColor(BG);
@@ -37,14 +67,16 @@ final class RelayUi {
         LinearLayout dock=new LinearLayout(a);
         int gap=dp(a,4);
         dock.setPadding(gap,gap,gap,gap);
-        dock.setBackgroundColor(0xff142038);
+        dock.setBackgroundColor(PANEL);
         for(int i=0;i<titles.length;i++){
             int tab=i;
             Button b=new Button(a);
-            style(b,i==selected?BLUE:0);
+            style(b,0);
             b.setSelected(i==selected);
             b.setText(titles[i]);b.setTextSize(12);b.setPadding(0,gap,0,gap);
-            b.setTextColor(i==selected?0xffffffff:MUTED);
+            b.setTextColor(i==selected?GREEN:MUTED);
+            b.setCompoundDrawablesWithIntrinsicBounds(null,new Mark(a,i,i==selected?GREEN:MUTED),null,null);
+            b.setCompoundDrawablePadding(gap);
             b.setOnClickListener(v->select.accept(tab));
             dock.addView(b,new LinearLayout.LayoutParams(0,-2,1));
         }

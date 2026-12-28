@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==83){if(showingSetup)checklist();else if(tab==HOME)dashboard();else settingsPage();return;}
         if(direct&&code==72){
             if(allowed())toast("مجوزها داده شد. برای شروع، فعال‌سازی را بزنید.");
             else appSettings();
@@ -92,18 +93,155 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(this,6);
         page.addView(t,lp);return t;
     }
+    private boolean showingSetup;
+    private static final class Step {
+        final String title,hint;
+        final boolean done;
+        final Runnable open;
+        Step(String title,String hint,boolean done,Runnable open){
+            this.title=title;this.hint=hint;this.done=done;this.open=open;
+        }
+    }
+    private void notifications(){
+        if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
+            && !flag("asked_notifications")){
+            prefs.edit().putBoolean("asked_notifications",true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},83);
+            return;
+        }
+        try{
+            NotificationChannel ch=getSystemService(NotificationManager.class).getNotificationChannel(LinkAlerts.CHANNEL);
+            boolean blocked=ch!=null && ch.getImportance()==NotificationManager.IMPORTANCE_NONE;
+            startActivity(new Intent(blocked?android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS:
+                android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,LinkAlerts.CHANNEL));
+        }catch(Exception e){appSettings();}
+    }
+    private void manual(String key,String title,String hint){
+        new AlertDialog.Builder(this).setTitle(title).setMessage(hint)
+            .setPositiveButton(flag(key)?"حذف تأیید":"انجام دادم",(d,w)->{
+                prefs.edit().putBoolean(key,!flag(key)).apply();checklist();
+            }).setNegativeButton("بستن",null).show();
+    }
+    private Step[] steps(){
+        int banks=0;
+        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM banks",null)){
+            if(c.moveToFirst())banks=c.getInt(0);
+        }
+        boolean paired=DirectRelay.paired(this);
+        boolean exempt=getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        boolean limited=android.os.Build.VERSION.SDK_INT>=28&&getSystemService(ActivityManager.class).isBackgroundRestricted();
+        return new Step[]{
+            new Step("کلید اتصال به پنل","ذخیره کلید در اتصال مستقیم",paired,this::directConnection),
+            new Step("تست اتصال","بررسی ارتباط با پنل",paired&&flag("direct_tested"),this::directConnection),
+            new Step("ثبت بانک‌ها",banks+" بانک ثبت شده",banks>0,()->navigate(BANKS)),
+            new Step("مجوز دریافت پیامک","دسترسی پیامک در تنظیمات گوشی",checkSelfPermission(Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED,this::appSettings),
+            new Step("مجوز خواندن صندوق","برای بازیابی پیام‌های جاافتاده",checkSelfPermission(Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED,this::appSettings),
+            new Step("دریافت پیامک","تنظیمات پیامک‌های بانکی",flag("enabled"),this::settingsPage),
+            new Step("ارسال خودکار","ارسال پیامک‌های جدید به پنل",flag("direct_auto"),this::settingsPage),
+            new Step("بازیابی پیامک‌ها","بررسی دوره‌ای صندوق",flag("recovery"),this::settingsPage),
+            new Step("مصرف باتری","باتری برنامه را روی بدون محدودیت بگذارید",exempt,this::appSettings),
+            new Step("اجرای پس‌زمینه","محدودیت پس‌زمینه برنامه",!limited,this::appSettings),
+            new Step("اعلان قطع ارتباط","مجوز اعلان‌های ارتباط با پنل",LinkAlerts.available(this),this::notifications),
+            new Step("شروع خودکار","تأیید دستی در گوشی",flag("setup_start"),()->manual("setup_start","شروع خودکار","در تنظیمات گوشی، برنامه‌ها ← مجوزها ← شروع خودکار در پس‌زمینه را باز کنید و BankRelay را فعال کنید. اگر گوشی این گزینه را ندارد، این مرحله را رد کنید.")),
+            new Step("قفل در برنامه‌های اخیر","تأیید دستی در گوشی",flag("setup_lock"),()->manual("setup_lock","قفل برنامه","در فهرست برنامه‌های اخیر روی کارت BankRelay نگه دارید و قفل را انتخاب کنید. اگر این گزینه وجود ندارد این مرحله را رد کنید."))
+        };
+    }
+    private final class Meter extends android.graphics.drawable.Drawable {
+        final int value, size=dp(MainActivity.this,56);
+        final android.graphics.Paint pen=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        Meter(int percent){value=percent;}
+        public int getIntrinsicWidth(){return size;}
+        public int getIntrinsicHeight(){return size;}
+        public void setAlpha(int a){pen.setAlpha(a);}
+        public void setColorFilter(android.graphics.ColorFilter f){pen.setColorFilter(f);}
+        public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        public void draw(android.graphics.Canvas c){
+            c.save();c.translate(getBounds().left,getBounds().top);c.scale(size/56f,size/56f);
+            pen.setStyle(android.graphics.Paint.Style.STROKE);pen.setStrokeWidth(5);
+            pen.setColor(0xff30485f);c.drawCircle(28,28,24,pen);
+            pen.setStrokeCap(android.graphics.Paint.Cap.ROUND);pen.setColor(GREEN);
+            c.drawArc(4,4,52,52,-90,value*3.6f,false,pen);
+            pen.setStyle(android.graphics.Paint.Style.FILL);pen.setColor(INK);
+            pen.setTextAlign(android.graphics.Paint.Align.CENTER);pen.setTextSize(13);
+            c.drawText(value+"٪",28,33,pen);c.restore();
+        }
+    }
+    private void progress(boolean full){
+        Step[] list=steps();
+        int n=0;
+        for(Step s:list)if(s.done)n++;
+        int percent=Math.round(100f*n/list.length);
+        String count=n+" از "+list.length+" مورد انجام شده";
+        TextView header=card(full?count+"     "+percent+"٪\n"+(list.length-n)+" مورد باقی مانده":
+            "چک‌لیست راه‌اندازی\n"+count,INK);
+        header.setTypeface(null,android.graphics.Typeface.BOLD);
+        if(!full){
+            header.setCompoundDrawablesWithIntrinsicBounds(new Meter(percent),null,null,null);
+            header.setCompoundDrawablePadding(dp(this,8));
+            header.setContentDescription("چک‌لیست راه‌اندازی، "+count);
+            header.setOnClickListener(v->checklist());
+            return;
+        }
+        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        bar.setMax(list.length);bar.setProgress(n);
+        page.addView(bar,new LinearLayout.LayoutParams(-1,dp(this,10)));
+        if(full)for(int i=0;i<list.length;i++){
+            if(i==0)label("تنظیمات اصلی",17);
+            if(i==8)label("اجرای پس‌زمینه و هشدارها",17);
+            Step s=list[i];
+            TextView row=card((s.done?"✓   ":i>=11?"؟   ":"!   ")+s.title+"\n"+s.hint+"    ‹",s.done?GREEN:WARN);
+            android.text.SpannableString line=new android.text.SpannableString(row.getText());
+            int second=line.toString().indexOf('\n')+1;
+            line.setSpan(new android.text.style.ForegroundColorSpan(MUTED),second,line.length(),0);
+            line.setSpan(new android.text.style.RelativeSizeSpan(.9f),second,line.length(),0);
+            line.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,second,0);
+            row.setText(line);
+            row.setContentDescription(s.title+"، "+(s.done?"انجام شده":"نیاز به بررسی")+"، "+s.hint);
+            row.setOnClickListener(v->s.open.run());
+        }
+
+    }
+    private void checklist(){
+        tab=SETTINGS;
+        back=this::settingsPage;
+        screen("چک‌لیست راه‌اندازی");
+        showingSetup=true;
+        progress(true);
+        button("بازگشت به تنظیمات",this::settingsPage);
+    }
+    private void health(){
+        long contact=stamp("direct_last_contact");
+        boolean stale=contact<=0||System.currentTimeMillis()-contact>30*60_000L;
+        boolean failed=flag("link_failed")||!prefs.getString("direct_error","").isEmpty();
+        boolean ok=!failed&&!stale&&DirectRelay.paired(this)&&flag("direct_tested");
+        int battery=getSystemService(android.os.BatteryManager.class).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        String title=failed?"تماس ناموفق":ok?"ارتباط اخیر موفق":stale?"نیاز به بررسی ارتباط":"تست اتصال لازم است";
+        TextView hero=card("●  "+title+"\nآخرین تماس   "+relayClock(contact)+"\nارسال خودکار "+state("direct_auto")+"     •     باتری "+(battery>=0&&battery<=100?battery+"٪":"—"),ok?GREEN:WARN);
+        hero.setBackground(shape(this,ok?0xff0d333c:0xff402f20));
+        hero.setCompoundDrawablesWithIntrinsicBounds(new Mark(this,FEED,ok?GREEN:WARN),null,null,null);
+        hero.setTextSize(16);hero.setLineSpacing(dp(this,6),1f);
+        hero.setOnClickListener(v->directConnection());
+        progress(false);
+        if(!LinkAlerts.available(this)){
+            TextView warning=card("هشدار قطع ارتباط    ‹\nمجوز اعلان‌ها را فعال کنید",WARN);
+            warning.setBackground(shape(this,0xff402f20));
+            warning.setOnClickListener(v->notifications());
+        }
+    }
     private void dashboard(){
         screen("پیام‌رسان واریز");
         RelaySetup current=setup();
-        String summary="دریافت "+state("enabled")+"   •   بازیابی "+state("recovery")+"\nارسال خودکار "+state("direct_auto");
-        card(summary,current==RelaySetup.READY?GREEN:WARN);
+        health();
         switch(current){
             case CONNECT: button("اتصال به پنل و بررسی کلید",this::directConnection);break;
             case PERMISSIONS: button("دادن مجوز دریافت و خواندن پیامک",()->requestPermissions(
                 new String[]{Manifest.permission.RECEIVE_SMS,Manifest.permission.READ_SMS},72));break;
             case BANK: button("افزودن یا دریافت بانک از پنل",()->navigate(BANKS));break;
             case ENABLE: button("فعال‌سازی دریافت، بازیابی و ارسال خودکار",this::master);break;
-            case READY: button("توقف دریافت و ارسال",this::master);break;
+            case READY: break;
         }
         String error=prefs.getString("direct_error","");
         if(!error.isEmpty())card("آخرین خطای ارتباط\n"+error,RED).setOnClickListener(v->directConnection());
@@ -114,6 +252,19 @@ public class MainActivity extends Activity {
                     .setOnClickListener(v->navigate(QUEUE));
             }
         }
+        label("آخرین واریزها در گوشی",17);
+        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,received,status FROM queue ORDER BY received DESC LIMIT 3",null)){
+            if(c.getCount()==0)label("هنوز پیام واریزی ثبت نشده است.",14);
+            while(c.moveToNext()){
+                int color="sent".equals(c.getString(2))?GREEN:WARN;
+                TextView deposit=card(c.getString(0)+"  •  "+relayClock(c.getLong(1))+"\n"+delivery(c.getString(2)),INK);
+                deposit.setCompoundDrawablesWithIntrinsicBounds(null,null,new Mark(this,FEED,color),null);
+                deposit.setCompoundDrawablePadding(dp(this,10));
+                deposit.setOnClickListener(v->navigate(QUEUE));
+            }
+        }
+        button("مشاهده واریزها و تأییدهای پنل",()->navigate(FEED));
+        label("وضعیت گوشی",17);
         card("آخرین تماس با پنل   "+relayClock(stamp("direct_last_contact"))
             +"\nآخرین رویداد پیامک   "+relayClock(stamp("last_sms_broadcast"))
             +"\nآخرین ثبت پیام در پنل   "+relayClock(stamp("last_direct_sent"))
@@ -127,14 +278,8 @@ public class MainActivity extends Activity {
         card(stamp("ui_paid_check")==0?"مشاهده آخرین تأیید پنل":
             "آخرین تأیید پنل  "+relayClock(stamp("ui_paid"))+"\nآخرین بررسی  "+relayClock(stamp("ui_paid_check"))+"  •  به‌روزرسانی",MUTED)
             .setOnClickListener(v->startActivityForResult(new Intent(this,DepositConversationActivity.class).putExtra("confirmed",true),71));
-        label("آخرین پیام‌های واریز در گوشی",17);
-        try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,received,status FROM queue ORDER BY received DESC LIMIT 5",null)){
-            if(c.getCount()==0)label("هنوز پیام واریزی ثبت نشده است.",14);
-            while(c.moveToNext())card(c.getString(0)+"  •  "+relayClock(c.getLong(1))+"\n"+delivery(c.getString(2)),INK)
-                .setOnClickListener(v->navigate(QUEUE));
-        }
-        button("مشاهده واریزها و تأییدهای پنل",()->navigate(FEED));
         button("تازه‌سازی وضعیت گوشی",this::dashboard);
+        if(current==RelaySetup.READY)button("توقف دریافت و ارسال",this::master);
     }
     private String delivery(String s){
         switch(s){
@@ -149,6 +294,8 @@ public class MainActivity extends Activity {
     private void settingsPage(){
         tab=SETTINGS;back=null;
         screen("تنظیمات");
+        progress(false);
+        button("اعلان‌های ارتباط با پنل",this::notifications);
         label("پیامک‌های بانکی",17);
         toggle("دریافت پیامک","enabled",Manifest.permission.RECEIVE_SMS);
         toggle("بازیابی از صندوق","recovery",Manifest.permission.READ_SMS);
@@ -160,7 +307,7 @@ public class MainActivity extends Activity {
         label("عیب‌یابی",17);
         button("گزارش دریافت و بررسی صندوق",this::diagnostics);
         button("عیب‌یابی کامل و کپی گزارش",this::diagnose);
-        label("BankRelay Direct  1.0.0",13);
+        label("BankRelay Direct  1.0.4",13);
     }
     private void toggle(String title,String key,String permission){
         Switch sw=new Switch(this);sw.setText(title);sw.setChecked(flag(key));sw.setTextColor(INK);
@@ -187,10 +334,13 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
-        if(direct&&tab==HOME&&back==null)dashboard();
+        if(showingSetup)checklist();
+        else if(direct&&tab==HOME&&back==null)dashboard();
+        else if(direct&&tab==SETTINGS&&back==null)settingsPage();
         if(DirectRelay.mode(this)&&prefs!=null&&prefs.getBoolean("enabled",false))SendJob.schedule(this);
     }
     private void screen(String title) {
+        showingSetup=false;
         ScrollView scroll = new ScrollView(this);
         page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(28, 48, 28, 32); page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
