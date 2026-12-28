@@ -3,6 +3,9 @@ import android.content.*;
 import android.database.Cursor;
 public final class SmsIngress {
  public static String accept(Context c,String from,String body,long time,int sub,String source,long observed,boolean broadcast){
+  return accept(c,from,body,time,sub,source,observed,broadcast,null);
+ }
+ static String accept(Context c,String from,String body,long time,int sub,String source,long observed,boolean broadcast,Runnable immediate){
   SharedPreferences p=c.getSharedPreferences("settings",0);
   try(Store db=new Store(c)){
    String reason="هیچ بانکی ثبت نشده";boolean matchingSender=false;
@@ -14,7 +17,10 @@ public final class SmsIngress {
       boolean added=db.enqueue(rows.getString(0),DepositFilter.sender(from),body,time,sub,DirectRelay.mode(c)?DirectRelay.TARGET:p.getString("target","@Jay24x7Pusbank_bot"),observed,broadcast);
       reason=added?"واریز وارد صف شد":"تکراری؛ قبلاً ثبت شده";
       db.diagnostic(from,source+" • سیم "+sub+" • "+reason);
-      if(added&&broadcast&&DirectRelay.mode(c)&&DirectRelay.ready(c))SendJob.urgent(c);
+      if(added&&broadcast&&DirectRelay.mode(c)&&DirectRelay.ready(c)){
+       if(immediate!=null)immediate.run();
+       SendJob.urgent(c);
+      }
       else if(added||DirectRelay.mode(c))SendJob.schedule(c);
       return reason;
      }
