@@ -148,16 +148,42 @@ public class MainActivity extends Activity {
             new Step("قفل در برنامه‌های اخیر","تأیید دستی در گوشی",flag("setup_lock"),()->manual("setup_lock","قفل برنامه","در فهرست برنامه‌های اخیر روی کارت BankRelay نگه دارید و قفل را انتخاب کنید. اگر این گزینه وجود ندارد این مرحله را رد کنید."))
         };
     }
+    private final class Meter extends android.graphics.drawable.Drawable {
+        final int value, size=dp(MainActivity.this,56);
+        final android.graphics.Paint pen=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        Meter(int percent){value=percent;}
+        public int getIntrinsicWidth(){return size;}
+        public int getIntrinsicHeight(){return size;}
+        public void setAlpha(int a){pen.setAlpha(a);}
+        public void setColorFilter(android.graphics.ColorFilter f){pen.setColorFilter(f);}
+        public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        public void draw(android.graphics.Canvas c){
+            c.save();c.translate(getBounds().left,getBounds().top);c.scale(size/56f,size/56f);
+            pen.setStyle(android.graphics.Paint.Style.STROKE);pen.setStrokeWidth(5);
+            pen.setColor(0xff30485f);c.drawCircle(28,28,24,pen);
+            pen.setStrokeCap(android.graphics.Paint.Cap.ROUND);pen.setColor(GREEN);
+            c.drawArc(4,4,52,52,-90,value*3.6f,false,pen);
+            pen.setStyle(android.graphics.Paint.Style.FILL);pen.setColor(INK);
+            pen.setTextAlign(android.graphics.Paint.Align.CENTER);pen.setTextSize(13);
+            c.drawText(value+"٪",28,33,pen);c.restore();
+        }
+    }
     private void progress(boolean full){
         Step[] list=steps();
         int n=0;
         for(Step s:list)if(s.done)n++;
         int percent=Math.round(100f*n/list.length);
         String count=n+" از "+list.length+" مورد انجام شده";
-        TextView header=card((full?count:"چک‌لیست راه‌اندازی")+"     "+percent+"٪\n"+
-            (full?(list.length-n)+" مورد باقی مانده":count+"     ‹"),GREEN);
+        TextView header=card(full?count+"     "+percent+"٪\n"+(list.length-n)+" مورد باقی مانده":
+            "چک‌لیست راه‌اندازی\n"+count,INK);
         header.setTypeface(null,android.graphics.Typeface.BOLD);
-        if(!full)header.setOnClickListener(v->checklist());
+        if(!full){
+            header.setCompoundDrawablesWithIntrinsicBounds(new Meter(percent),null,null,null);
+            header.setCompoundDrawablePadding(dp(this,8));
+            header.setContentDescription("چک‌لیست راه‌اندازی، "+count);
+            header.setOnClickListener(v->checklist());
+            return;
+        }
         ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
         bar.setMax(list.length);bar.setProgress(n);
@@ -167,6 +193,12 @@ public class MainActivity extends Activity {
             if(i==8)label("اجرای پس‌زمینه و هشدارها",17);
             Step s=list[i];
             TextView row=card((s.done?"✓   ":i>=11?"؟   ":"!   ")+s.title+"\n"+s.hint+"    ‹",s.done?GREEN:WARN);
+            android.text.SpannableString line=new android.text.SpannableString(row.getText());
+            int second=line.toString().indexOf('\n')+1;
+            line.setSpan(new android.text.style.ForegroundColorSpan(MUTED),second,line.length(),0);
+            line.setSpan(new android.text.style.RelativeSizeSpan(.9f),second,line.length(),0);
+            line.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,second,0);
+            row.setText(line);
             row.setContentDescription(s.title+"، "+(s.done?"انجام شده":"نیاز به بررسی")+"، "+s.hint);
             row.setOnClickListener(v->s.open.run());
         }
@@ -189,6 +221,7 @@ public class MainActivity extends Activity {
         String title=failed?"تماس ناموفق":ok?"ارتباط اخیر موفق":stale?"نیاز به بررسی ارتباط":"تست اتصال لازم است";
         TextView hero=card("●  "+title+"\nآخرین تماس   "+relayClock(contact)+"\nارسال خودکار "+state("direct_auto")+"     •     باتری "+(battery>=0&&battery<=100?battery+"٪":"—"),ok?GREEN:WARN);
         hero.setBackground(shape(this,ok?0xff0d333c:0xff402f20));
+        hero.setCompoundDrawablesWithIntrinsicBounds(new Mark(this,FEED,ok?GREEN:WARN),null,null,null);
         hero.setTextSize(16);hero.setLineSpacing(dp(this,6),1f);
         hero.setOnClickListener(v->directConnection());
         progress(false);
@@ -219,11 +252,16 @@ public class MainActivity extends Activity {
                     .setOnClickListener(v->navigate(QUEUE));
             }
         }
-        label("آخرین پیام‌های واریز در گوشی",17);
+        label("آخرین واریزها در گوشی",17);
         try(Store db=new Store(this);Cursor c=db.getReadableDatabase().rawQuery("SELECT bank,received,status FROM queue ORDER BY received DESC LIMIT 3",null)){
             if(c.getCount()==0)label("هنوز پیام واریزی ثبت نشده است.",14);
-            while(c.moveToNext())card(c.getString(0)+"  •  "+relayClock(c.getLong(1))+"\n"+delivery(c.getString(2)),"sent".equals(c.getString(2))?GREEN:WARN)
-                .setOnClickListener(v->navigate(QUEUE));
+            while(c.moveToNext()){
+                int color="sent".equals(c.getString(2))?GREEN:WARN;
+                TextView deposit=card(c.getString(0)+"  •  "+relayClock(c.getLong(1))+"\n"+delivery(c.getString(2)),INK);
+                deposit.setCompoundDrawablesWithIntrinsicBounds(null,null,new Mark(this,FEED,color),null);
+                deposit.setCompoundDrawablePadding(dp(this,10));
+                deposit.setOnClickListener(v->navigate(QUEUE));
+            }
         }
         button("مشاهده واریزها و تأییدهای پنل",()->navigate(FEED));
         label("وضعیت گوشی",17);
