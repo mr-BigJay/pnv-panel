@@ -118,9 +118,53 @@ public class MainActivity extends Activity {
                 .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,LinkAlerts.CHANNEL));
         }catch(Exception e){appSettings();}
     }
-    private void manual(String key,String title,String hint){
-        new AlertDialog.Builder(this).setTitle(title).setMessage(hint)
-            .setPositiveButton(flag(key)?"حذف تأیید":"انجام دادم",(d,w)->{
+    private static final String MI_SECURITY="com.miui.securitycenter";
+    private boolean trySettings(Intent intent){
+        try{
+            startActivity(intent);
+            return true;
+        }catch(ActivityNotFoundException | SecurityException unavailable){
+            return false;
+        }
+    }
+    private void openPhoneSetup(boolean auto){
+        if(auto){
+            if(trySettings(new Intent().setClassName(MI_SECURITY,
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity")))return;
+            if(trySettings(new Intent("miui.intent.action.OP_AUTO_START").setPackage(MI_SECURITY)))return;
+            if(trySettings(new Intent(android.provider.Settings.ACTION_SETTINGS))){
+                toast("در تنظیمات، «شروع خودکار» یا Autostart را جست‌وجو کنید.");
+                return;
+            }
+        }else{
+            if(trySettings(new Intent().setClassName(MI_SECURITY,
+                    "com.miui.optimizemanage.settings.LockAppManageActivity")))return;
+            if(trySettings(new Intent().setClassName(MI_SECURITY,
+                    "com.miui.optimizemanage.settings.SettingsActivity"))){
+                toast("قفل برنامه‌ها (Lock apps) را انتخاب کنید.");
+                return;
+            }
+            if(trySettings(new Intent().setClassName(MI_SECURITY,
+                    "com.miui.securityscan.ui.settings.SettingsActivity"))){
+                toast("افزایش سرعت، سپس قفل برنامه‌ها را باز کنید.");
+                return;
+            }
+            if(trySettings(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(MI_SECURITY))){
+                toast("چرخ‌دنده بالای صفحه، سپس افزایش سرعت و قفل برنامه‌ها");
+                return;
+            }
+        }
+        toast("میان‌بر روی این گوشی در دسترس نیست. مراحل راهنما را دنبال کنید.");
+    }
+    private void manual(boolean auto){
+        String key=auto?"setup_start":"setup_lock";
+        String hint=auto?
+            "در فهرست گوشی، کلید BankRelay Direct را روشن کنید.\n\nاگر فهرست باز نشد\n۱. تنظیمات گوشی (Settings)\n۲. برنامه‌ها (Apps)\n۳. مجوزها (Permissions)\n۴. شروع خودکار در پس‌زمینه (Background autostart)":
+            "BankRelay Direct را در فهرست قفل روشن کنید تا با پاک‌سازی همه برنامه‌ها بسته نشود.\n\nمسیر در پوکو\n۱. برنامه امنیت (Security)\n۲. چرخ‌دنده بالای صفحه\n۳. افزایش سرعت (Boost speed)\n۴. قفل برنامه‌ها (Lock apps)\n\nراه دیگر، دکمه مربع پایین گوشی را بزنید، کارت BankRelay را نگه دارید و اگر علامت قفل داشت آن را بزنید.";
+        new AlertDialog.Builder(this).setTitle(auto?"شروع خودکار":"قفل در برنامه‌های اخیر")
+            .setMessage(hint+"\n\nتیک این مورد دستی است. بعد از بررسی، به همین گزینه برگردید.")
+            .setPositiveButton("باز کردن",(d,w)->openPhoneSetup(auto))
+            .setNeutralButton(flag(key)?"حذف تأیید":"انجام دادم",(d,w)->{
                 prefs.edit().putBoolean(key,!flag(key)).apply();checklist();
             }).setNegativeButton("بستن",null).show();
     }
@@ -144,8 +188,8 @@ public class MainActivity extends Activity {
             new Step("مصرف باتری","باتری برنامه را روی بدون محدودیت بگذارید",exempt,this::appSettings),
             new Step("اجرای پس‌زمینه","محدودیت پس‌زمینه برنامه",!limited,this::appSettings),
             new Step("اعلان قطع ارتباط","مجوز اعلان‌های ارتباط با پنل",LinkAlerts.available(this),this::notifications),
-            new Step("شروع خودکار","تأیید دستی در گوشی",flag("setup_start"),()->manual("setup_start","شروع خودکار","در تنظیمات گوشی، برنامه‌ها ← مجوزها ← شروع خودکار در پس‌زمینه را باز کنید و BankRelay را فعال کنید. اگر گوشی این گزینه را ندارد، این مرحله را رد کنید.")),
-            new Step("قفل در برنامه‌های اخیر","تأیید دستی در گوشی",flag("setup_lock"),()->manual("setup_lock","قفل برنامه","در فهرست برنامه‌های اخیر روی کارت BankRelay نگه دارید و قفل را انتخاب کنید. اگر این گزینه وجود ندارد این مرحله را رد کنید."))
+            new Step("شروع خودکار","باز کردن تنظیمات • تأیید دستی",flag("setup_start"),()->manual(true)),
+            new Step("قفل در برنامه‌های اخیر","باز کردن امنیت گوشی • تأیید دستی",flag("setup_lock"),()->manual(false))
         };
     }
     private final class Meter extends android.graphics.drawable.Drawable {
@@ -307,7 +351,7 @@ public class MainActivity extends Activity {
         label("عیب‌یابی",17);
         button("گزارش دریافت و بررسی صندوق",this::diagnostics);
         button("عیب‌یابی کامل و کپی گزارش",this::diagnose);
-        label("BankRelay Direct  1.0.4",13);
+        label("BankRelay Direct  1.0.5",13);
     }
     private void toggle(String title,String key,String permission){
         Switch sw=new Switch(this);sw.setText(title);sw.setChecked(flag(key));sw.setTextColor(INK);
