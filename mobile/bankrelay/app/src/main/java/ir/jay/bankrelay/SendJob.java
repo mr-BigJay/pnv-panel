@@ -139,14 +139,14 @@ public class SendJob extends JobService {
   if(!DirectRelay.paired(this)||!p.getBoolean("enabled",false))return;
   // A telemetry outage must not delay or prevent delivery of queued deposits.
   if(!DirectRelay.ready(this)){
-   try{DirectRelay.heartbeat(this);}catch(Exception e){p.edit().putString("direct_error",DirectRelay.failure(e)).apply();}
+   try{DirectRelay.heartbeat(this);LinkAlerts.report(this,true);}catch(Exception e){LinkAlerts.report(this,false);p.edit().putString("direct_error",DirectRelay.failure(e)).apply();}
    return;
   }
   synchronized(delivery){
    sendRows(this,20,()->stopped);
   }
   if(report&&!stopped&&DirectRelay.ready(this)){
-   try{DirectRelay.heartbeat(this);}catch(Exception ignored){}
+   try{DirectRelay.heartbeat(this);LinkAlerts.report(this,true);}catch(Exception ignored){LinkAlerts.report(this,false);}
   }
  }
 
