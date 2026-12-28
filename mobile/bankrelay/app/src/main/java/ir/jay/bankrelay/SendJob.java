@@ -7,7 +7,20 @@ public class SendJob extends JobService {
  private static final AtomicBoolean running=new AtomicBoolean(false);
  private volatile boolean stopped;
  private static volatile int activeJob=-1;
- private static final int IMMEDIATE=11, PERIODIC=12;
+ private static final int IMMEDIATE=11, PERIODIC=12, RETRY=13;
+ // Survives process loss even when Android defers or drops the expedited job.
+ static synchronized void backup(Context c,long delay){
+  try{
+   JobScheduler scheduler=c.getSystemService(JobScheduler.class);
+   JobInfo existing=scheduler.getPendingJob(RETRY);
+   if(existing!=null && activeJob!=RETRY && existing.getMinLatencyMillis()<=delay)return;
+   if(activeJob==RETRY)return;
+   JobInfo info=new JobInfo.Builder(RETRY,new ComponentName(c,SendJob.class))
+     .setPersisted(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+     .setMinimumLatency(delay).setBackoffCriteria(10000L,JobInfo.BACKOFF_POLICY_LINEAR).build();
+   if(scheduler.schedule(info)!=JobScheduler.RESULT_SUCCESS)schedule(c);
+  }catch(RuntimeException e){schedule(c);}
+ }
  private static int submit(Context c,JobScheduler j,ComponentName n,int id,boolean periodic){
   int result=JobScheduler.RESULT_FAILURE;
   String failure="";
@@ -45,7 +58,8 @@ public class SendJob extends JobService {
  }
  // A live deposit should not wait behind an old job in network backoff.
  static synchronized void urgent(Context c){
-  if(running.get())return; // The active worker drains again after scanning the inbox.
+  backup(c,10000L);
+  if(running.get())return;
   JobScheduler scheduler=c.getSystemService(JobScheduler.class);
   ComponentName service=new ComponentName(c,SendJob.class);
   if(android.os.Build.VERSION.SDK_INT>=31){
@@ -68,7 +82,7 @@ public class SendJob extends JobService {
  }
  public boolean onStartJob(JobParameters p){
   if(!running.compareAndSet(false,true)){
-   if(DirectRelay.mode(this)&&p.getJobId()==IMMEDIATE){
+   if(DirectRelay.mode(this)&&p.getJobId()!=PERIODIC){
     // A simultaneous periodic worker owns the queue. Retry this one-shot with OS backoff.
     new android.os.Handler(getMainLooper()).post(()->jobFinished(p,true));
     return true;
@@ -84,7 +98,7 @@ public class SendJob extends JobService {
     boolean cancelled=stopped;
     activeJob=-1;running.set(false);
     boolean retry=pendingDirect();
-    if(!cancelled)jobFinished(p,RelayScheduleRules.retryOneShot(retry,p.getJobId(),IMMEDIATE));
+    if(!cancelled)jobFinished(p,RelayScheduleRules.retryOneShot(retry,p.getJobId(),PERIODIC));
     if(DirectRelay.mode(this)&&retry&&p.getJobId()==PERIODIC)schedule(this);
     getSharedPreferences("settings",0).edit().putLong("last_job_finish",System.currentTimeMillis()).apply();
    }
@@ -128,13 +142,31 @@ public class SendJob extends JobService {
    try{DirectRelay.heartbeat(this);}catch(Exception e){p.edit().putString("direct_error",DirectRelay.failure(e)).apply();}
    return;
   }
-  try(Store db=new Store(this)){
+  synchronized(delivery){
+   sendRows(this,20,()->stopped);
+  }
+  if(report&&!stopped&&DirectRelay.ready(this)){
+   try{DirectRelay.heartbeat(this);}catch(Exception ignored){}
+  }
+ }
+
+ // Only one writer may recover "sending" rows. Never hold this lock for a heartbeat.
+ private static final Object delivery=new Object();
+ static void pushNow(Context context){
+  synchronized(delivery){
+   sendRows(context,1,()->false);
+  }
+ }
+ private static void sendRows(Context context,int limit,java.util.function.BooleanSupplier cancelled){
+  android.content.SharedPreferences p=DirectRelay.settings(context);
+  if(!DirectRelay.ready(context)||!p.getBoolean("enabled",false))return;
+  try(Store db=new Store(context)){
    // HTTP retries use the same event id; the server acknowledges duplicates without re-inserting.
    db.getWritableDatabase().execSQL("UPDATE queue SET status='pending' WHERE target=? AND status='sending'",new Object[]{DirectRelay.TARGET});
    db.getWritableDatabase().execSQL("UPDATE queue SET status='awaiting_connection' WHERE target=? AND status='pending' AND received<?",new Object[]{DirectRelay.TARGET,p.getLong("direct_since",Long.MAX_VALUE)});
-   for(int i=0;i<20&&!stopped&&DirectRelay.ready(this)&&p.getBoolean("enabled",false);i++){
+   for(int i=0;i<limit&&!cancelled.getAsBoolean()&&DirectRelay.ready(context)&&p.getBoolean("enabled",false);i++){
     long row,received,observed,queued,first;int failures,tries;boolean broadcast;String id,sender,body;
-    try(Cursor c=db.getReadableDatabase().rawQuery("SELECT _id,fingerprint,sender,body,received,attempts,observed,queued,first_try,tries,broadcast FROM queue WHERE target=? AND status='pending' AND retry_at<=? ORDER BY (tries=0) DESC,_id LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(System.currentTimeMillis())})){
+    try(Cursor c=db.getReadableDatabase().rawQuery("SELECT _id,fingerprint,sender,body,received,attempts,observed,queued,first_try,tries,broadcast FROM queue WHERE target=? AND status='pending' AND retry_at<=? ORDER BY (tries=0) DESC,broadcast DESC,_id LIMIT 1",new String[]{DirectRelay.TARGET,Long.toString(System.currentTimeMillis())})){
      if(!c.moveToFirst())break;row=c.getLong(0);id=c.getString(1);sender=c.getString(2);body=c.getString(3);received=c.getLong(4);failures=c.getInt(5);
      observed=c.getLong(6);queued=c.getLong(7);first=c.getLong(8);tries=c.getInt(9)+1;broadcast=c.getInt(10)!=0;
     }
@@ -143,7 +175,7 @@ public class SendJob extends JobService {
     v.put("first_try",first);v.put("tries",tries);
     if(db.getWritableDatabase().update("queue",v,"_id=? AND status='pending'",new String[]{""+row})!=1)continue;
     String status="pending",error="";
-    try{String ack=DirectRelay.send(this,id,sender,body,received,observed,queued,first,tries,broadcast);status="sent";error=ack;}
+    try{String ack=DirectRelay.send(context,id,sender,body,received,observed,queued,first,tries,broadcast);status="sent";error=ack;}
     catch(Exception e){
      error=DirectRelay.failure(e);p.edit().putString("direct_error",error).apply();
      if(e instanceof DirectRelay.Failure){int code=((DirectRelay.Failure)e).http;
@@ -157,14 +189,13 @@ public class SendJob extends JobService {
     if(!status.equals("sent"))v.put("last_failure",error);
     if(status.equals("pending")){
      v.put("attempts",failures+1);
-     v.put("retry_at",System.currentTimeMillis()+RelayScheduleRules.retryDelay(failures+1));
+     long delay=RelayScheduleRules.retryDelay(failures+1);
+     v.put("retry_at",System.currentTimeMillis()+delay);
+     backup(context,delay);
     }else if(status.equals("sent")){
      p.edit().putLong("last_direct_sent",System.currentTimeMillis()).remove("direct_error").apply();
     }
     db.getWritableDatabase().update("queue",v,"_id=? AND status='sending'",new String[]{""+row});
-   }
-   if(report&&!stopped&&DirectRelay.ready(this)){
-    try{DirectRelay.heartbeat(this);}catch(Exception ignored){ /* Next periodic run refreshes health. */ }
    }
   }
  }
