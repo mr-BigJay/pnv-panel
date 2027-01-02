@@ -72,7 +72,7 @@
     if (!window.HTMLDialogElement || !HTMLDialogElement.prototype.showModal) return;
     for (const [file,label] of [['./','خانه'],['users.php','کاربران'],['index.php?page=renews','تمدیدها'],
         ['index.php?page=payments','خریدها'],['index.php?page=support','پیام‌ها'],['index.php?page=banks','اتصال بانک'],
-        ['plans.php','پلن‌ها'],['index.php?page=quota','کاهش حجم'],['campaigns.php','کمپین‌ها'],['index.php?page=cards','کارت‌ها'],
+        ['plans.php','پلن‌ها'],['index.php?page=quota','مدیریت فریز حجم'],['campaigns.php','کمپین‌ها'],['index.php?page=cards','کارت‌ها'],
         ['downloads.php','دانلودها'],['index.php?page=upload','آپلود CSV'],['telegram.php','تلگرام'],
         ['xui-servers.php','سرورها'],['bale.php','بله'],['backup.php','پشتیبان‌گیری'],['sms.php','پیامک'],['index.php?logout=1','خروج']]) add(file,label);
     const labels={dashboard:'خانه',users:'کاربران',payments:'خریدها',renews:'تمدیدها',support:'پیام‌ها'};
