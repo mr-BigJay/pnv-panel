@@ -4,10 +4,13 @@ require_once __DIR__.'/xui_lib.php';
 require_once __DIR__.'/renew_reserve_lib.php';
 require_once __DIR__.'/subscription_lib.php';
 
+const PNV_FREEZE_MIN_BYTES = 10 * 1073741824;
+
 function quotaCut(int $total,int $used,int $pct,string $basis): int {
     if($pct<1 || $pct>99 || $used<0 || $total<1024 || $used >= $total ||
        $basis!=='left') return 0;
     $base=$total-$used;
+    if($base<PNV_FREEZE_MIN_BYTES)return 0;
     $amount=intdiv($base,100)*$pct+intdiv(($base%100)*$pct,100);
     return $total-$amount>=$used+1 && $total-$amount>=1024 ? $amount : 0;
 }
@@ -127,9 +130,10 @@ function quotaScan(array &$job): void {
                 $c=$matches[0];
                 $delta=quotaCut($c['total'],$c['used'],$job['pct'],$job['basis']);
                 $ok=$delta && quotaActive($c);
+                $small=quotaActive($c) && $c['total']>0 && $c['total']-$c['used']<PNV_FREEZE_MIN_BYTES;
                 $row=['name'=>$c['email'],'identity'=>quotaIdentity($c,$server),
                     'owner'=>hash('sha256',$p['user']),'total'=>$c['total'],'used'=>$c['used'],
-                    'expiry'=>$c['expiry'],'delta'=>$ok?$delta:0,'state'=>$ok?'ready':'excluded'];
+                    'expiry'=>$c['expiry'],'delta'=>$ok?$delta:0,'state'=>$ok?'ready':($small?'below_min':'excluded')];
             }
             $job['rows'][$key]=$row;
         }
@@ -156,7 +160,10 @@ function quotaOne(array &$job,string $key,?array $p): void {
             if(!$undo){
                 $r['used']=$c['used'];
                 $r['delta']=quotaCut($c['total'],$c['used'],$job['pct'],'left');
-                if(!$r['delta'])return;
+                if(!$r['delta']){
+                    $r['state']='below_min';
+                    return;
+                }
             }
             if($undo && $c['total']<1024)return;
             $r['target']=$c['total']+($undo?1:-1)*$r['delta'];
