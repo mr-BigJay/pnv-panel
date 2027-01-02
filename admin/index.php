@@ -205,7 +205,7 @@ margin-bottom:15px;
 </style>
 
 <link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=2" data-login></script>
+<script defer src="/assets/admin/panel.js?v=3" data-login></script>
 </head>
 
 <body>
@@ -264,6 +264,10 @@ exit;
 
 $page = $_GET['page'] ?? 'dashboard';
 $pnvRootDir = dirname(__DIR__);
+if($page==='quota'){
+    define('PNV_QUOTA_PAGE',true);
+    if($_SERVER['REQUEST_METHOD']==='POST')require __DIR__.'/quota.php';
+}
 
 foreach ([__DIR__ . '/admin_nav.php', __DIR__ . '/../admin/admin_nav.php'] as $__navFile) {
     if (is_file($__navFile)) {
@@ -935,7 +939,7 @@ box-sizing:border-box;
 <?php adminBottomNavStyles(); ?>
 
 <link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=2"></script>
+<script defer src="/assets/admin/panel.js?v=3"></script>
 </head>
 
 <body class="<?php echo $page === 'support' ? 'adminPageSupport' : 'adminHasBottomNav'; ?>">
@@ -1054,6 +1058,7 @@ class="supportMenu">
 </a>
 <?php } ?>
 
+<a href="index.php?page=quota">کاهش حجم</a>
 <a href="<?php echo htmlspecialchars(pnvAdminUrl('xui-servers.php'), ENT_QUOTES, 'UTF-8'); ?>">
 
 سرورهای 3x-ui
@@ -1078,6 +1083,7 @@ class="red">
 
 <div class="content <?php echo $page=='support' ? 'content-support' : ''; ?>">
 
+<?php if($page==='quota')require __DIR__.'/quota.php'; ?>
 <?php if($page=='dashboard'){ ?>
 
 <?php pnvAdminInclude('dashboard.php'); ?>
