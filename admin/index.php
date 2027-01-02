@@ -205,7 +205,7 @@ margin-bottom:15px;
 </style>
 
 <link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=3" data-login></script>
+<script defer src="/assets/admin/panel.js?v=4" data-login></script>
 </head>
 
 <body>
@@ -939,7 +939,7 @@ box-sizing:border-box;
 <?php adminBottomNavStyles(); ?>
 
 <link rel="stylesheet" href="/assets/admin/panel.css?v=1">
-<script defer src="/assets/admin/panel.js?v=3"></script>
+<script defer src="/assets/admin/panel.js?v=4"></script>
 </head>
 
 <body class="<?php echo $page === 'support' ? 'adminPageSupport' : 'adminHasBottomNav'; ?>">
@@ -1058,7 +1058,7 @@ class="supportMenu">
 </a>
 <?php } ?>
 
-<a href="index.php?page=quota">کاهش حجم</a>
+<a href="index.php?page=quota">مدیریت فریز حجم</a>
 <a href="<?php echo htmlspecialchars(pnvAdminUrl('xui-servers.php'), ENT_QUOTES, 'UTF-8'); ?>">
 
 سرورهای 3x-ui
