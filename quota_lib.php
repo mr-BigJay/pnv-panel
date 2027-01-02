@@ -27,7 +27,8 @@ function quotaInventory(): array {
         if(isset($cleared[$u][pnvNormalizeSubLink($url)]))continue;
         $id=hash('sha256',$p['host'].'/'.$p['sub_id']);
         if(isset($out[$id]) && strcasecmp($u,$out[$id]['user'])!==0)$out[$id]['conflict']=true;
-        else $out[$id]??=$p+['user'=>$u];
+        else $out[$id]??=$p+['user'=>$u,'users'=>[]];
+        if(!in_array($u,$out[$id]['users'],true))$out[$id]['users'][]=$u;
     }
     return $out;
 }
@@ -93,9 +94,67 @@ function quotaSet(array $s,array $c,int $target,callable $beforeWrite): bool {
     return true;
 }
 
-function quotaLive(array $server,string $sub): ?array {
+// A missing inbound row is not proof that a subscription was deleted.
+function quotaDirectory(array $s,?string $search=null): ?array {
+    $path=$search===null?'/panel/api/clients/list':
+        '/panel/api/clients/list/paged?page=1&pageSize=200&search='.rawurlencode($search).'&filter=&protocol=&sort=email&order=ascend';
+    $res=xuiApiRequest($s,'GET',$path);
+    $obj=$res['obj']??null;
+    if(empty($res['success']) || !is_array($obj))return null;
+    $items=$obj['list']??$obj['clients']??$obj;
+    if(!is_array($items) || !array_is_list($items) ||
+        (int)($obj['total']??0)>count($items) || ($search!==null && count($items)>=200))return null;
+    $out=[];
+    foreach($items as $item){
+        if(!is_array($item))return null;
+        $client=xuiNormalizeClientRecord($item['client']??$item);
+        if(!$client)return null;
+        if($client['subId']!=='')$out[$client['subId']][]=$client;
+    }
+    return $out;
+}
+
+function quotaDirect(array $s,string $sub,string &$state): ?array {
+    $list=quotaDirectory($s,$sub);
+    if(empty($list[$sub]))$list=quotaDirectory($s)??$list;
+    if($list===null){$state='api_error';return null;}
+    $rows=$list[$sub]??[];
+    if(!$rows){$state='missing';return null;}
+    if(count($rows)!==1){$state='duplicate';return null;}
+    $state='mismatch';
+    $ref=$rows[0];
+    if(empty($ref['email']))return null;
+    $res=xuiApiRequest($s,'GET','/panel/api/clients/get/'.rawurlencode($ref['email']));
+    if(empty($res['success'])){$state='api_error';return null;}
+    $raw=$res['obj']['client']??$res['obj']??[];
+    $c=xuiNormalizeClientRecord($raw);
+    if(!$c || $c['subId']!==$sub || $c['email']!==$ref['email'] ||
+       empty($c['id']) || ctype_digit($c['id']) ||
+       (!empty($ref['id']) && !ctype_digit($ref['id']) && $ref['id']!==$c['id']) ||
+       !isset($c['enable'],$c['expiryTime'],$c['totalGB']))return null;
+    $traffic=xuiReadAbsoluteRenewTraffic($s,$c);
+    if(!$traffic){$state='traffic_error';return null;}
+    if($traffic['total']!==(int)$c['totalGB'] || $traffic['expiryTime']!==(int)$c['expiryTime'])return null;
+    return ['id'=>$c['id'],'subId'=>$sub,'email'=>$c['email'],'total'=>$traffic['total'],
+        'used'=>$traffic['up']+$traffic['down'],'expiry'=>$traffic['expiryTime'],
+        'enabled'=>!empty($c['enable']) && !empty($traffic['enable']??true),'raw'=>[],'inbound'=>0];
+}
+
+function quotaLive(array $server,string $sub,bool $direct=false): ?array {
+    if($direct){
+        $state='';
+        return quotaDirect($server,$sub,$state);
+    }
     $rows=quotaIndex(xuiFetchInbounds($server))[$sub]??[];
     return count($rows)===1?$rows[0]:null;
+}
+
+function quotaState(array $c): string {
+    if($c['expiry']>0 && $c['expiry']<=time()*1000)return 'expired';
+    if($c['total']>0 && $c['total']<=$c['used'])return 'exhausted';
+    if(!$c['enabled'])return 'disabled';
+    if(!$c['total'])return 'unlimited';
+    return $c['total']-$c['used']<PNV_FREEZE_MIN_BYTES?'below_min':'ready';
 }
 
 function quotaActive(array $c): bool {
@@ -117,28 +176,68 @@ function quotaRead(): array {
     return json_decode(explode("\n",file_get_contents($file),2)[1],true,512,JSON_THROW_ON_ERROR);
 }
 
+function quotaPreviewRow(array $p,array $c,array $s,array $job): array {
+    $state=quotaState($c);
+    return ['name'=>$c['email'],'identity'=>quotaIdentity($c,$s),
+        'owner'=>hash('sha256',$p['user']),'total'=>$c['total'],'used'=>$c['used'],
+        'expiry'=>$c['expiry'],'delta'=>$state==='ready'?quotaCut($c['total'],$c['used'],$job['pct'],$job['basis']):0,
+        'state'=>$state];
+}
+
 function quotaScan(array &$job): void {
-    $host=array_shift($job['hosts']);
-    if($host!==null){
+    $inventory=quotaInventory();
+    if(!empty($job['pending'])){
+        $key=array_pop($job['pending']);
+        $p=$inventory[$key]??null;
+        $r=&$job['rows'][$key];
+        $state='mismatch';
+        if($p && empty($p['conflict']) && $p['user']===($r['users'][0]??null) && ($s=xuiFindServerByHost($p['host']))){
+            $c=quotaDirect($s,$p['sub_id'],$state);
+            if($c)$r=quotaPreviewRow($p,$c,$s,$job)+$r;
+            else $r['state']=$state==='missing' && $r['seen']?'mismatch':$state;
+        }else $r['state']='mismatch';
+        unset($r);
+    }elseif($job['hosts']){
+        $host=array_shift($job['hosts']);
         $server=xuiFindServerByHost($host);
-        $map=$server?quotaIndex(xuiFetchInbounds($server)):[];
-        foreach(quotaInventory() as $key=>$p){
+        $inbounds=$server?xuiFetchInbounds($server):[];
+        $map=quotaIndex($inbounds);
+        $seen=[];
+        foreach($inbounds as $b){
+            $data=$b['settings']??[];
+            if(is_string($data))$data=json_decode($data,true);
+            foreach([$data['clients']??[],$b['clientStats']??[]] as $items)
+                foreach($items as $client)$seen[$client['subId']??'']=true;
+        }
+        $loaded=false;
+        foreach($inventory as $key=>$p){
             if($p['host']!==$host)continue;
-            $matches=$map[$p['sub_id']]??[];
-            $row=['name'=>$p['user'],'state'=>'unknown','delta'=>0];
-            if(empty($p['conflict']) && count($matches)===1){
-                $c=$matches[0];
-                $delta=quotaCut($c['total'],$c['used'],$job['pct'],$job['basis']);
-                $ok=$delta && quotaActive($c);
-                $small=quotaActive($c) && $c['total']>0 && $c['total']-$c['used']<PNV_FREEZE_MIN_BYTES;
-                $row=['name'=>$c['email'],'identity'=>quotaIdentity($c,$server),
-                    'owner'=>hash('sha256',$p['user']),'total'=>$c['total'],'used'=>$c['used'],
-                    'expiry'=>$c['expiry'],'delta'=>$ok?$delta:0,'state'=>$ok?'ready':($small?'below_min':'excluded')];
+            $sub=$p['sub_id'];
+            $matches=$map[$sub]??[];
+            $row=['name'=>$p['user'],'host'=>$host,'users'=>$p['users'],'delta'=>0];
+            if(!empty($p['conflict']))$row['state']='conflict';
+            elseif(!$server)$row['state']='unconfigured';
+            elseif(count($matches)>1)$row['state']='duplicate';
+            elseif(count($matches)===1)$row=quotaPreviewRow($p,$matches[0],$server,$job)+$row;
+            else{
+                if(!$loaded){$directory=quotaDirectory($server);$loaded=true;}
+                if(count($directory[$sub]??[])>1)$row['state']='duplicate';
+                elseif($directory!==null && !isset($directory[$sub]) && !isset($seen[$sub]) && $inbounds)$row['state']='missing';
+                elseif(!$inbounds && $directory===null)$row['state']='api_error';
+                else{
+                    $row['state']='checking';
+                    $row['seen']=isset($seen[$sub]) || isset($directory[$sub]);
+                    $row['direct']=true;
+                    $job['pending'][]=$key;
+                }
             }
             $job['rows'][$key]=$row;
         }
     }
-    if(!$job['hosts'])$job['phase']='preview';
+    if(!$job['hosts'] && empty($job['pending'])){
+        $job['phase']='preview';
+        $job['at']=time();
+    }
 }
 
 // Persist intent before network I/O. Interrupted writes are reconciled by reads only.
@@ -152,7 +251,7 @@ function quotaOne(array &$job,string $key,?array $p): void {
     $s=xuiFindServerByHost($p['host']);
     if(!$s || !($lock=renewReserveClientLock($p['host'],$p['sub_id'],false)))return;
     try{
-        $c=quotaLive($s,$p['sub_id']);
+        $c=quotaLive($s,$p['sub_id'],!empty($r['direct']));
         if(!$c || quotaIdentity($c,$s)!==$r['identity'])return;
         if(!$writing){
             if(!$undo && (!quotaActive($c) || $c['expiry']!==$r['expiry'] ||
@@ -161,7 +260,7 @@ function quotaOne(array &$job,string $key,?array $p): void {
                 $r['used']=$c['used'];
                 $r['delta']=quotaCut($c['total'],$c['used'],$job['pct'],'left');
                 if(!$r['delta']){
-                    $r['state']='below_min';
+                    $r['state']=quotaState($c);
                     return;
                 }
             }
@@ -171,7 +270,7 @@ function quotaOne(array &$job,string $key,?array $p): void {
                 $r['state']=$undo?'returning':'writing';
                 quotaSave($job);
             }))return;
-            $c=quotaLive($s,$p['sub_id']);
+            $c=quotaLive($s,$p['sub_id'],!empty($r['direct']));
         }
         if($c && quotaIdentity($c,$s)===$r['identity'] && $c['total']===$r['target']){
             $r['state']=$undo?'restored':'applied';
