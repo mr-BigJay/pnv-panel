@@ -34,6 +34,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 </style>
 <h2>مدیریت فریز حجم</h2>
 <article>
+<p>اشتراک‌هایی که پیش از فریز کمتر از ۱۰ گیگ مانده دارند، معاف‌اند. این محدودیت روی آزادسازی اعمال نمی‌شود.</p>
 <p>درصد از ماندهٔ هر اشتراک فعال و محدود، هنگام اجرا محاسبه می‌شود. هنگام آزادسازی، همان تعداد بایت به سقف فعلی همان اشتراک اضافه می‌شود. مصرف و تاریخ انقضا تغییر نمی‌کنند.</p>
 <div id="qForm"><label>درصد فریز <input id="qPct" type="number" min="1" max="99" value="50" required></label>
 <button data-op="preview" class="primary">پیش‌نمایش همه کاربران</button></div>
@@ -48,7 +49,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <script>
 (()=>{
 const root=document.getElementById('quotaBox'), get=id=>root.querySelector('#q'+id);
-const states={ready:'آماده',excluded:'غیرفعال، منقضی یا بدون ماندهٔ محدود',unknown:'اطلاعات ناکافی',applied:'فریز شد',restored:'آزاد شد',writing:'فریز نامشخص',returning:'آزادسازی نامشخص',blocked:'آزادسازی معلق',skipped:'رد شد، نیاز به بررسی'};
+const states={ready:'آماده',below_min:'معاف از فریز • مانده کمتر از ۱۰ گیگ',excluded:'غیرفعال، منقضی یا بدون ماندهٔ محدود',unknown:'اطلاعات ناکافی',applied:'فریز شد',restored:'آزاد شد',writing:'فریز نامشخص',returning:'آزادسازی نامشخص',blocked:'آزادسازی معلق',skipped:'رد شد، نیاز به بررسی'};
 const phases={empty:'هنوز عملیاتی ثبت نشده',scanning:'بررسی سرورها',preview:'پیش‌نمایش',applying:'در حال فریز',active:'گزارش فریز حجم',restoring:'در حال آزادسازی',review:'نیاز به بررسی',closed:'عملیات بسته شد'};
 const gb=n=>(n/1073741824).toLocaleString('fa-IR',{maximumFractionDigits:4})+' گیگ';
 let job={},busy=false,stop=false;
