@@ -10,9 +10,11 @@ file_put_contents("$dir/config.json",json_encode(['servers'=>[['host'=>'vip.booz
 $url='https://vip.boozhaan.ir:2096/sub/abc123';
 file_put_contents("$dir/p.csv","demo,name,,,,,تایید شد,$url,1,خرید\ndemo,$url,,,,,تایید شد,,2,تمدید\n");
 $gb=1073741824;
+foreach(['admin/quota.php','admin/index.php'] as $path)token_get_all(file_get_contents(dirname(__DIR__).'/'.$path),TOKEN_PARSE);
+$uuid='test-uuid';
 $limit=50*$gb;$used=20*$gb;$posts=0;$fail=false;
-$GLOBALS['xuiTestApiRequest']=function($s,$method,$path,$data)use(&$limit,&$used,&$posts,&$fail){
-    $client=['id'=>'test-uuid','email'=>'sample','enable'=>true,'subId'=>'abc123','expiryTime'=>0,'reset'=>2,'totalGB'=>$limit];
+$GLOBALS['xuiTestApiRequest']=function($s,$method,$path,$data)use(&$uuid,&$limit,&$used,&$posts,&$fail){
+    $client=['id'=>$uuid,'email'=>'sample','enable'=>true,'subId'=>'abc123','expiryTime'=>0,'reset'=>2,'totalGB'=>$limit];
     if($method==='GET' && str_ends_with($path,'/list'))return ['success'=>true,'obj'=>[['id'=>1,
         'settings'=>['clients'=>[$client]],'clientStats'=>[['email'=>'sample','up'=>0,'down'=>$used,'total'=>$limit,'expiryTime'=>0,'enable'=>true]]]]];
     if($method==='GET')return ['success'=>true,'obj'=>['client'=>$client]];
@@ -40,5 +42,12 @@ try{
     qAssert($posts===3 && current(quotaRead()['rows'])['state']==='applied','reconcile');
     qRun('restore');qRun('step');
     qAssert($limit===60*$gb && $posts===4,'exact recovery');
+    qRun('preview');qRun('step');qRun('apply');$used+=3*$gb;qRun('step');
+    qAssert($limit===44*$gb,'recalculate on current balance');
+    $uuid='replacement';
+    qRun('restore');$job=qRun('step');
+    qAssert($posts===5 && current($job['rows'])['state']==='blocked','changed identity');
+    $uuid='test-uuid';qRun('restore');qRun('step');
+    qAssert($limit===60*$gb && $posts===6,'resume blocked');
     echo "QUOTA TEST OK\n";
 }finally{foreach(glob("$dir/*") as $f)unlink($f);rmdir($dir);}
