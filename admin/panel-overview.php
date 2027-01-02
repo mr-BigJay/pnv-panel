@@ -65,6 +65,7 @@ if (!function_exists('pnvAdminIsLoggedIn') || !pnvAdminIsLoggedIn()) {
         <section class="pnvHealthList">
             <h3>وضعیت سرویس‌ها</h3>
             <a href="<?= $url('index.php?page=renews') ?>">صف رزرو <b><?= !$last ? 'بدون گزارش' : (time()-$last > 300 ? 'گزارش قدیمی' : (empty($report['ok']) ? 'نیازمند بررسی' : 'فعال')) ?></b></a>
+            <a href="<?= $url('index.php?page=quota') ?>">مدیریت فریز حجم <b>فریز و آزادسازی</b></a>
             <a href="<?= $url('xui-servers.php') ?>">سرورها <b><?= $configured ? 'پیکربندی شده' : 'بررسی تنظیمات' ?></b></a>
             <?php if (is_file(__DIR__.'/sms-inbox.php')) { ?>
             <a href="<?= $url('sms-inbox.php?tab=device') ?>">BankRelay <b><?= $ago ? floor(max(0,time()-$ago)/60).' دقیقه پیش' : 'بدون گزارش' ?><?= $ago && $battery>=0 && $battery<=100 ? ' · باتری '.$battery.'٪' : '' ?></b></a>
