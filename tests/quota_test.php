@@ -28,7 +28,7 @@ $GLOBALS['xuiTestApiRequest']=function($s,$method,$path,$data)use(&$expiry,&$uui
 function qRun($op){return quotaAction($op,quotaRead()['id']??'',50,'left');}
 try{
     qAssert(quotaCut(0,0,50,'left')===0 && quotaCut(5000,5000,50,'left')===0,'limits');
-    qAssert(quotaCut(5001,0,50,'left')===2500,'round');
+    qAssert(quotaCut(10*$gb+1,0,50,'left')===5*$gb,'round');
     qRun('preview');$preview=qRun('step');
     qAssert(count($preview['rows'])===1 && $posts===0 && current($preview['rows'])['delta']===15*$gb,'preview');
     qRun('apply');qRun('step');
@@ -60,5 +60,18 @@ try{
     $used+=15*$gb;
     qRun('restore');qRun('step');
     qAssert($limit-$used===65*$gb && $posts===8,'return original 40 after ten days');
+    $limit=80*$gb;$used=70*$gb+1;
+    qRun('preview');$low=qRun('step');
+    qAssert(current($low['rows'])['state']==='below_min' && current($low['rows'])['delta']===0,'one byte below 10 GiB');
+    $used=70*$gb;
+    qRun('preview');$min=qRun('step');
+    qAssert(current($min['rows'])['delta']===5*$gb,'10 GiB inclusive');
+    qRun('apply');++$used;$skip=qRun('step');
+    qAssert(current($skip['rows'])['state']==='below_min' && $posts===8,'balance fell after preview');
+    $used=70*$gb;
+    qRun('preview');qRun('step');qRun('apply');qRun('step');
+    qAssert($limit-$used===5*$gb,'freeze exactly at threshold');
+    $used+=$gb;qRun('restore');qRun('step');
+    qAssert($limit-$used===9*$gb && $posts===10,'release even below minimum');
     echo "QUOTA TEST OK\n";
 }finally{foreach(glob("$dir/*") as $f)unlink($f);rmdir($dir);}
