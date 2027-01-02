@@ -20,6 +20,7 @@
         pulse:'M2 12h5l3-9 4 18 3-9h5',
         search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
         back:'M15 6l-6 6 6 6', close:'M6 6l12 12M6 18 18 6',
+        quota:'M4 5h16M12 9v12m-5-5 5 5 5-5',
         plans:'M3 7l9-4 9 4-9 4z M3 12l9 4 9-4M3 17l9 4 9-4',
         cards:'M3 5h18v14H3zM3 10h18M6 15h4',
         'xui-servers':'M3 3h18v7H3zM3 14h18v7H3zM7 6v1M7 17v1',
@@ -71,7 +72,7 @@
     if (!window.HTMLDialogElement || !HTMLDialogElement.prototype.showModal) return;
     for (const [file,label] of [['./','خانه'],['users.php','کاربران'],['index.php?page=renews','تمدیدها'],
         ['index.php?page=payments','خریدها'],['index.php?page=support','پیام‌ها'],['index.php?page=banks','اتصال بانک'],
-        ['plans.php','پلن‌ها'],['campaigns.php','کمپین‌ها'],['index.php?page=cards','کارت‌ها'],
+        ['plans.php','پلن‌ها'],['index.php?page=quota','مدیریت فریز حجم'],['campaigns.php','کمپین‌ها'],['index.php?page=cards','کارت‌ها'],
         ['downloads.php','دانلودها'],['index.php?page=upload','آپلود CSV'],['telegram.php','تلگرام'],
         ['xui-servers.php','سرورها'],['bale.php','بله'],['backup.php','پشتیبان‌گیری'],['sms.php','پیامک'],['index.php?logout=1','خروج']]) add(file,label);
     const labels={dashboard:'خانه',users:'کاربران',payments:'خریدها',renews:'تمدیدها',support:'پیام‌ها'};
@@ -90,7 +91,7 @@
     const brand=node('div','pnvBrand','پنل مدیریت');
     brand.prepend(icon('more'));
     rail.append(brand);
-    const groups=[['دسترسی سریع',Object.keys(labels)],['مدیریت خدمات',['plans','campaigns','cards','downloads','xui-servers']],
+    const groups=[['دسترسی سریع',Object.keys(labels)],['مدیریت خدمات',['plans','quota','campaigns','cards','downloads','xui-servers']],
         ['پرداخت و ارتباطات',['banks','sms-inbox','sms-inbox-device','bale','telegram','sms']]];
     const rest=new Set(links.keys());
     for (const [name,keys] of groups) {
