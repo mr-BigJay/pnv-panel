@@ -6,8 +6,8 @@ require_once __DIR__.'/subscription_lib.php';
 
 function quotaCut(int $total,int $used,int $pct,string $basis): int {
     if($pct<1 || $pct>99 || $used<0 || $total<1024 || $used >= $total ||
-       !in_array($basis,['left','total'],true)) return 0;
-    $base=$basis==='left'?$total-$used:$total;
+       $basis!=='left') return 0;
+    $base=$total-$used;
     $amount=intdiv($base,100)*$pct+intdiv(($base%100)*$pct,100);
     return $total-$amount>=$used+1 && $total-$amount>=1024 ? $amount : 0;
 }
@@ -149,8 +149,12 @@ function quotaOne(array &$job,string $key,?array $p): void {
         if(!$c || quotaIdentity($c,$s)!==$r['identity'])return;
         if(!$writing){
             if(!$undo && (!quotaActive($c) || $c['expiry']!==$r['expiry'] ||
-                $c['total']!==$r['total'] || $c['used']<$r['used'] ||
-                $c['total']-$r['delta']<=$c['used']))return;
+                $c['total']!==$r['total'] || $c['used']<$r['used']))return;
+            if(!$undo){
+                $r['used']=$c['used'];
+                $r['delta']=quotaCut($c['total'],$c['used'],$job['pct'],'left');
+                if(!$r['delta'])return;
+            }
             if($undo && $c['total']<1024)return;
             $r['target']=$c['total']+($undo?1:-1)*$r['delta'];
             $r['state']=$undo?'returning':'writing';
@@ -174,7 +178,7 @@ function quotaAction(string $op,string $id,int $pct,string $basis): array {
         if($id!==($job['id']??''))throw new RuntimeException('stale');
         $phase=$job['phase']??'empty';
         if($op==='preview' && in_array($phase,['empty','preview','closed'],true)){
-            if($pct<1 || $pct>99 || !in_array($basis,['total','left'],true))throw new InvalidArgumentException();
+            if($pct<1 || $pct>99 || $basis!=='left')throw new InvalidArgumentException();
             if($phase==='closed' && !copy(xuiLocksDir().'/quota-current.php',xuiLocksDir().'/quota-'.$id.'.php'))throw new RuntimeException();
             $job=['id'=>bin2hex(random_bytes(12)),'pct'=>$pct,'basis'=>$basis,'phase'=>'scanning',
                 'hosts'=>array_values(array_unique(array_column(quotaInventory(),'host'))),'rows'=>[],'at'=>time()];
