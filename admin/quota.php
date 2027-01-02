@@ -32,10 +32,10 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 #quotaBox progress{width:100%;accent-color:#51dcba}
 #quotaBox #qList{max-height:55vh;overflow:auto}
 </style>
-<h2>کاهش حجم</h2>
+<h2>مدیریت فریز حجم</h2>
 <article>
-<p>درصد از ماندهٔ هر اشتراک فعال و محدود، هنگام اجرا محاسبه می‌شود. در برگشت، همان تعداد بایت به سقف فعلی همان اشتراک اضافه می‌شود. مصرف و تاریخ انقضا تغییر نمی‌کنند.</p>
-<div id="qForm"><label>درصد کاهش <input id="qPct" type="number" min="1" max="99" value="50" required></label>
+<p>درصد از ماندهٔ هر اشتراک فعال و محدود، هنگام اجرا محاسبه می‌شود. هنگام آزادسازی، همان تعداد بایت به سقف فعلی همان اشتراک اضافه می‌شود. مصرف و تاریخ انقضا تغییر نمی‌کنند.</p>
+<div id="qForm"><label>درصد فریز <input id="qPct" type="number" min="1" max="99" value="50" required></label>
 <button data-op="preview" class="primary">پیش‌نمایش همه کاربران</button></div>
 <strong id="qStatus" aria-live="polite">در حال دریافت وضعیت…</strong>
 <progress id="qBar" hidden></progress>
@@ -48,8 +48,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <script>
 (()=>{
 const root=document.getElementById('quotaBox'), get=id=>root.querySelector('#q'+id);
-const states={ready:'آماده',excluded:'غیرفعال، منقضی یا بدون ماندهٔ محدود',unknown:'اطلاعات ناکافی',applied:'کسر شد',restored:'برگشت',writing:'کسر نامشخص',returning:'برگشت نامشخص',blocked:'برگشت معلق',skipped:'رد شد، نیاز به بررسی'};
-const phases={empty:'هنوز عملیاتی ثبت نشده',scanning:'بررسی سرورها',preview:'پیش‌نمایش',applying:'در حال کاهش',active:'گزارش کاهش',restoring:'در حال برگشت',review:'نیاز به بررسی',closed:'عملیات بسته شد'};
+const states={ready:'آماده',excluded:'غیرفعال، منقضی یا بدون ماندهٔ محدود',unknown:'اطلاعات ناکافی',applied:'فریز شد',restored:'آزاد شد',writing:'فریز نامشخص',returning:'آزادسازی نامشخص',blocked:'آزادسازی معلق',skipped:'رد شد، نیاز به بررسی'};
+const phases={empty:'هنوز عملیاتی ثبت نشده',scanning:'بررسی سرورها',preview:'پیش‌نمایش',applying:'در حال فریز',active:'گزارش فریز حجم',restoring:'در حال آزادسازی',review:'نیاز به بررسی',closed:'عملیات بسته شد'};
 const gb=n=>(n/1073741824).toLocaleString('fa-IR',{maximumFractionDigits:4})+' گیگ';
 let job={},busy=false,stop=false;
 function button(op,label){
@@ -62,11 +62,11 @@ function draw(){
  let sum=0;
  for(const r of rows){
    count[r.state]=(count[r.state]||0)+1;
-   if(['ready','applied','blocked'].includes(r.state))sum+=r.delta;
+   if([phase==='preview'?'ready':'applied','blocked'].includes(r.state))sum+=r.delta;
  }
  get('Form').hidden=busy||!['empty','preview','closed'].includes(phase);
  get('Status').textContent=phases[phase]+(job.pct?' • '+job.pct+'٪ • '+rows.length+' اشتراک':'');
- get('Info').textContent=Object.entries(count).map(([k,v])=>states[k]+' '+v).join('  |  ')+(rows.length?' • '+(phase==='preview'?'کاهش تخمینی ':'آماده یا در انتظار برگشت ')+gb(sum):'');
+ get('Info').textContent=Object.entries(count).map(([k,v])=>states[k]+' '+v).join('  |  ')+(rows.length?' • '+(phase==='preview'?'حجم قابل فریز ':'حجم فریزشدهٔ تأییدشده ')+gb(sum):'');
  get('Bar').hidden=!run;
  get('Bar').max=rows.length||1;
  if(phase==='scanning')get('Bar').removeAttribute('value');
@@ -74,8 +74,8 @@ function draw(){
  get('Btns').replaceChildren();
  if(busy){if(run)button('pause','توقف بعد از این مورد');return;}
  if(run)button('step','ادامه عملیات');
- if(phase==='preview'&&count.ready)button('apply','اعمال کاهش برای '+count.ready+' اشتراک');
- if(['active','review','applying'].includes(phase))button('restore','توقف کاهش و برگشت حجم‌های کسرشده');
+ if(phase==='preview'&&count.ready)button('apply','فریز حجم');
+ if(['active','review','applying'].includes(phase))button('restore','آزادسازی حجم');
  if(['active','review'].includes(phase)&&(count.writing||count.returning))button('verify','بررسی مجدد بدون تغییر حجم');
  button('status','تازه‌سازی');
  const list=get('List');list.replaceChildren();
@@ -84,7 +84,7 @@ function draw(){
    const name=document.createElement('bdi');name.textContent=r.name;
    const state=document.createElement('strong');state.textContent=states[r.state];
    const detail=document.createElement('small');
-   if(r.delta)detail.textContent='مانده قبل از کاهش '+gb(r.total-r.used)+' • مقدار کاهش '+gb(r.delta);
+   if(r.delta)detail.textContent='مانده قبل از فریز '+gb(r.total-r.used)+' • '+(r.state==='restored'?'آزادشده ':r.state==='applied'||r.state==='blocked'?'فریزشده ':'مقدار محاسبه‌شده ')+gb(r.delta);
    el.append(name,state,detail);list.append(el);
  }
 }
@@ -92,8 +92,8 @@ async function run(op){
  if(op==='pause'){stop=true;return;}
  if(busy)return;
  if(op==='preview'&&!get('Pct').reportValidity())return;
- if(op==='apply'&&!confirm('کاهش '+job.pct+'٪ از ماندهٔ فعلی همه اشتراک‌های آماده اجرا شود؟'))return;
- if(op==='restore'&&!confirm('کاهش متوقف و حجم ثبت‌شده به اشتراک‌های همین عملیات برگردد؟'))return;
+ if(op==='apply'&&!confirm(job.pct+'٪ از ماندهٔ فعلی '+job.rows.filter(r=>r.state==='ready').length+' اشتراک فریز شود؟'))return;
+ if(op==='restore'&&!confirm('فریز متوقف و حجم ثبت‌شده به اشتراک‌های همین عملیات برگردد؟'))return;
  busy=true;stop=false;draw();
  try{
   do{
