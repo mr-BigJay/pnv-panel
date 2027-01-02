@@ -11,14 +11,15 @@ $url='https://vip.boozhaan.ir:2096/sub/abc123';
 file_put_contents("$dir/p.csv","demo,name,,,,,تایید شد,$url,1,خرید\ndemo,$url,,,,,تایید شد,,2,تمدید\n");
 $gb=1073741824;
 foreach(['admin/quota.php','admin/index.php'] as $path)token_get_all(file_get_contents(dirname(__DIR__).'/'.$path),TOKEN_PARSE);
+$expiry=0;
 $uuid='test-uuid';
 $limit=50*$gb;$used=20*$gb;$posts=0;$fail=false;
-$GLOBALS['xuiTestApiRequest']=function($s,$method,$path,$data)use(&$uuid,&$limit,&$used,&$posts,&$fail){
-    $client=['id'=>$uuid,'email'=>'sample','enable'=>true,'subId'=>'abc123','expiryTime'=>0,'reset'=>2,'totalGB'=>$limit];
+$GLOBALS['xuiTestApiRequest']=function($s,$method,$path,$data)use(&$expiry,&$uuid,&$limit,&$used,&$posts,&$fail){
+    $client=['id'=>$uuid,'email'=>'sample','enable'=>true,'subId'=>'abc123','expiryTime'=>$expiry,'reset'=>2,'totalGB'=>$limit];
     if($method==='GET' && str_ends_with($path,'/list'))return ['success'=>true,'obj'=>[['id'=>1,
-        'settings'=>['clients'=>[$client]],'clientStats'=>[['email'=>'sample','up'=>0,'down'=>$used,'total'=>$limit,'expiryTime'=>0,'enable'=>true]]]]];
+        'settings'=>['clients'=>[$client]],'clientStats'=>[['email'=>'sample','up'=>0,'down'=>$used,'total'=>$limit,'expiryTime'=>$expiry,'enable'=>true]]]]];
     if($method==='GET')return ['success'=>true,'obj'=>['client'=>$client]];
-    qAssert($path==='/panel/api/clients/update/sample' && $data['reset']===2 && $data['expiryTime']===0,'unexpected change');
+    qAssert($path==='/panel/api/clients/update/sample' && $data['reset']===2 && $data['expiryTime']===$expiry,'unexpected change');
     ++$posts;
     $limit=$data['totalGB'];
     if($fail)throw new RuntimeException('lost reply');
@@ -49,5 +50,15 @@ try{
     qAssert($posts===5 && current($job['rows'])['state']==='blocked','changed identity');
     $uuid='test-uuid';qRun('restore');qRun('step');
     qAssert($limit===60*$gb && $posts===6,'resume blocked');
+    $expiry=(time()+20*86400)*1000;
+    $limit=100*$gb;$used=20*$gb;
+    qRun('preview');qRun('step');qRun('apply');$frozen=qRun('step');
+    qAssert($limit-$used===40*$gb && current($frozen['rows'])['delta']===40*$gb,'freeze half of 80');
+    $frozen['at']-=10*86400;
+    foreach($frozen['rows'] as $key=>$row)$frozen['rows'][$key]['applied_at']-=10*86400;
+    quotaSave($frozen);
+    $used+=15*$gb;
+    qRun('restore');qRun('step');
+    qAssert($limit-$used===65*$gb && $posts===8,'return original 40 after ten days');
     echo "QUOTA TEST OK\n";
 }finally{foreach(glob("$dir/*") as $f)unlink($f);rmdir($dir);}
