@@ -11,8 +11,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $job=quotaAction((string)($_POST['op']??''),(string)($_POST['id']??''),(int)($_POST['pct']??0),'left');
         $rows=array_values($job['rows']??[]);
         $job['rows']=[];
-        foreach($rows as $r)$job['rows'][]=array_intersect_key($r,array_flip(['name','total','used','delta','state']));
-        unset($job['hosts']);
+        foreach($rows as $r)$job['rows'][]=array_intersect_key($r,array_flip(['host','users','direct','name','total','used','delta','state']));
+        unset($job['hosts'],$job['pending']);
         echo json_encode($job,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE);
     }catch(Throwable $e){http_response_code(409);echo '{}';}
     exit;
@@ -31,6 +31,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 #quotaBox [hidden]{display:none!important}
 #quotaBox progress{width:100%;accent-color:#51dcba}
 #quotaBox #qList{max-height:55vh;overflow:auto}
+#quotaBox #qServers{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+#quotaBox #qServers button{text-align:right;overflow-wrap:anywhere}
+#quotaBox button[aria-pressed=true]{background:#175ebd;border-color:#69a5ff}
+#quotaBox #qTabs{display:flex;flex-wrap:wrap;margin:10px 0}
+#quotaBox #qSearch{width:100%;box-sizing:border-box;margin:10px 0}
+#quotaBox .qrow>div{flex:1 1 180px}
+#quotaBox #qList[hidden]{display:none!important}
 </style>
 <h2>مدیریت فریز حجم</h2>
 <article>
@@ -44,12 +51,19 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <div id="qBtns"></div>
 <small>پیش‌نمایش تا ۳۰ دقیقه معتبر است. هنگام اجرا صفحه را باز نگه دارید. اگر ارتباط قطع شد، از همین صفحه ادامه دهید. موارد نامشخص را پیش از عملیات بعدی بررسی کنید.</small>
 </article>
-<div id="qList"></div>
+<div id="qReport" hidden>
+<h3>گزارش سرورها</h3>
+<div id="qServers"></div>
+<input id="qSearch" type="search" aria-label="جستجو" placeholder="نام کاربر، نام اشتراک یا سرور">
+<div id="qTabs"></div>
+<small id="qCount"></small>
+<small>فیلترها فقط نمایش را تغییر می‌دهند. فریز و آزادسازی روی همهٔ سرورها انجام می‌شود. «پیدا نشد» به‌تنهایی حذف یا انقضا را ثابت نمی‌کند.</small>
+<div id="qList"></div></div>
 </section>
 <script>
 (()=>{
 const root=document.getElementById('quotaBox'), get=id=>root.querySelector('#q'+id);
-const states={ready:'آماده',below_min:'معاف از فریز • مانده کمتر از ۱۰ گیگ',excluded:'غیرفعال، منقضی یا بدون ماندهٔ محدود',unknown:'اطلاعات ناکافی',applied:'فریز شد',restored:'آزاد شد',writing:'فریز نامشخص',returning:'آزادسازی نامشخص',blocked:'آزادسازی معلق',skipped:'رد شد، نیاز به بررسی'};
+const states={expired:'منقضی زمانی',disabled:'غیرفعال',exhausted:'اتمام حجم',unlimited:'نامحدود',conflict:'تداخل مالکیت',duplicate:'شناسه تکراری',missing:'پیدا نشد',unconfigured:'سرور تعریف نشده',api_error:'خطای دریافت از سرور',traffic_error:'مصرف تأیید نشد',checking:'بررسی مستقیم',mismatch:'مغایرت یا نقص اطلاعات',ready:'آماده',below_min:'معاف از فریز • مانده کمتر از ۱۰ گیگ',excluded:'غیرفعال، منقضی یا بدون ماندهٔ محدود',unknown:'اطلاعات ناکافی',applied:'فریز شد',restored:'آزاد شد',writing:'فریز نامشخص',returning:'آزادسازی نامشخص',blocked:'آزادسازی معلق',skipped:'رد شد، نیاز به بررسی'};
 const phases={empty:'هنوز عملیاتی ثبت نشده',scanning:'بررسی سرورها',preview:'پیش‌نمایش',applying:'در حال فریز',active:'گزارش فریز حجم',restoring:'در حال آزادسازی',review:'نیاز به بررسی',closed:'عملیات بسته شد'};
 const gb=n=>(n/1073741824).toLocaleString('fa-IR',{maximumFractionDigits:4})+' گیگ';
 let job={},busy=false,stop=false;
@@ -73,27 +87,71 @@ function draw(){
  if(phase==='scanning')get('Bar').removeAttribute('value');
  else get('Bar').value=rows.length-(count[phase==='applying'?'ready':'applied']||0);
  get('Btns').replaceChildren();
+ get('Report').hidden=busy||!rows.length;
  if(busy){if(run)button('pause','توقف بعد از این مورد');return;}
  if(run)button('step','ادامه عملیات');
- if(phase==='preview'&&count.ready)button('apply','فریز حجم');
+ if(phase==='preview'&&count.ready)button('apply','فریز همهٔ '+count.ready+' اشتراک آماده');
  if(['active','review','applying'].includes(phase))button('restore','آزادسازی حجم');
  if(['active','review'].includes(phase)&&(count.writing||count.returning))button('verify','بررسی مجدد بدون تغییر حجم');
  button('status','تازه‌سازی');
- const list=get('List');list.replaceChildren();
+ report();
+}
+let host='',filter='',stamp='';
+function choice(target,label,selected,fn){
+ const b=document.createElement('button');b.type='button';b.textContent=label;
+ b.setAttribute('aria-pressed',String(selected));b.onclick=()=>{fn();report();};target.append(b);
+ return b;
+}
+function report(){
+ const rows=job.rows||[],key=job.id+':'+job.phase;
+ if(stamp!==key){
+   stamp=key;host='';get('Search').value='';
+   filter=job.phase==='preview'&&rows.some(r=>r.state==='ready')?'ready':'';
+ }
+ const servers=new Map(),byHost=r=>r.host||'گزارش قبلی';
  for(const r of rows){
+   const h=byHost(r);
+   if(!servers.has(h))servers.set(h,{total:0,ready:0,bytes:0,frozen:0});
+   const m=servers.get(h);m.total++;
+   if(r.state==='ready'){m.ready++;m.bytes+=r.delta;}
+   if(['applied','blocked'].includes(r.state))m.frozen+=r.delta;
+ }
+ const cards=get('Servers');cards.replaceChildren();
+ choice(cards,'همهٔ سرورها • '+rows.length,!host,()=>{host='';filter='';});
+ for(const [h,m] of servers){
+   const b=choice(cards,h,host===h,()=>{host=h;filter='';});
+   const desc=document.createElement('small');
+   desc.textContent=m.total+' اشتراک • '+m.ready+' آماده • '+(job.phase==='preview'?'قابل فریز '+gb(m.bytes):'فریزشده '+gb(m.frozen));
+   b.append(desc);
+ }
+ const query=get('Search').value.trim().toLowerCase();
+ const group=rows.filter(r=>(!host||host===byHost(r))&&[r.name,r.host,...(r.users||[])].join(' ').toLowerCase().includes(query));
+ const tabs=get('Tabs');tabs.replaceChildren();
+ for(const k of ['',...Object.keys(states)]){
+   const n=k?group.filter(r=>r.state===k).length:group.length;
+   if(n||!k||filter===k)choice(tabs,(states[k]||'همه')+' ('+n+')',filter===k,()=>filter=k);
+ }
+ const list=get('List');list.replaceChildren();list.scrollTop=0;
+ const filtered=group.filter(r=>!filter||filter===r.state);
+ get('Count').textContent=filtered.length?'نمایش '+filtered.length+' مورد از '+rows.length:'موردی پیدا نشد. فیلتر را تغییر دهید.';
+ for(const r of filtered){
    const el=document.createElement('div');el.className='qrow';
    const name=document.createElement('bdi');name.textContent=r.name;
    const state=document.createElement('strong');state.textContent=states[r.state];
    const detail=document.createElement('small');
    if(r.delta)detail.textContent='مانده قبل از فریز '+gb(r.total-r.used)+' • '+(r.state==='restored'?'آزادشده ':r.state==='applied'||r.state==='blocked'?'فریزشده ':'مقدار محاسبه‌شده ')+gb(r.delta);
-   el.append(name,state,detail);list.append(el);
+   const info=document.createElement('div'),meta=document.createElement('small');
+   meta.textContent=[byHost(r),...(r.users||[]),r.direct?'بررسی مستقیم':''].filter(Boolean).join(' • ');
+   info.append(name,meta);
+   el.append(info,state,detail);list.append(el);
  }
 }
+get('Search').addEventListener('input',report);
 async function run(op){
  if(op==='pause'){stop=true;return;}
  if(busy)return;
  if(op==='preview'&&!get('Pct').reportValidity())return;
- if(op==='apply'&&!confirm(job.pct+'٪ از ماندهٔ فعلی '+job.rows.filter(r=>r.state==='ready').length+' اشتراک فریز شود؟'))return;
+ if(op==='apply'&&!confirm(job.pct+'٪ از ماندهٔ فعلی '+job.rows.filter(r=>r.state==='ready').length+' اشتراک در همهٔ سرورها، مستقل از فیلترها، فریز شود؟'))return;
  if(op==='restore'&&!confirm('فریز متوقف و حجم ثبت‌شده به اشتراک‌های همین عملیات برگردد؟'))return;
  busy=true;stop=false;draw();
  try{
