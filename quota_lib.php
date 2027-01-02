@@ -19,7 +19,7 @@ function quotaInventory(): array {
         $type=trim($r[9]??'');
         $url=trim($type==='تمدید'?($r[1]??''):(pnvPaymentRowIsBuy($type)?($r[7]??''):''));
         $u=trim($r[0]??'');
-        if($u==='' || !pnvIsValidSubLink($url) || !($p=xuiParseSubLink($url)))continue;
+        if($u==='' || !preg_match("~^https?://[^/]+/sub/[a-zA-Z0-9]+/?$~D",$url) || !($p=xuiParseSubLink($url)))continue;
         if(!isset($cleared[$u]))$cleared[$u]=pnvUserClearedLinkLookup($u);
         if(isset($cleared[$u][pnvNormalizeSubLink($url)]))continue;
         $id=hash('sha256',$p['host'].'/'.$p['sub_id']);
@@ -64,7 +64,7 @@ function quotaIdentity(array $c,array $s): string {
     return hash('sha256',serialize([$s['id'],$s['base_url'],$c['id'],$c['email'],$c['subId']]));
 }
 
-function quotaSet(array $s,array $c,int $target): void {
+function quotaSet(array $s,array $c,int $target,callable $beforeWrite): bool {
     $path=rawurlencode($c['email']);
     $res=xuiApiRequest($s,'GET','/panel/api/clients/get/'.$path);
     if(!empty($res['success'])){
@@ -72,19 +72,22 @@ function quotaSet(array $s,array $c,int $target): void {
         $norm=xuiNormalizeClientRecord($raw);
         if(!$norm || $norm['id']!==$c['id'] || $norm['email']!==$c['email'] ||
            $norm['subId']!==$c['subId'] || (int)($norm['totalGB']??-1)!==$c['total'] ||
-           !isset($raw['enable'],$raw['expiryTime']) || (int)$raw['expiryTime']!==$c['expiry'])throw new RuntimeException();
+           !isset($raw['enable'],$raw['expiryTime']) || (int)$raw['expiryTime']!==$c['expiry'])return false;
         $body=xuiModernClientUpdatePayload($norm,$target,$c['expiry']);
         $body['reset']=$raw['reset']??0;
         $body['enable']=$raw['enable'];
+        $beforeWrite();
         xuiApiRequest($s,'POST','/panel/api/clients/update/'.$path,$body);
-        return;
+        return true;
     }
-    if(!in_array((int)($res['http']??0),[404,405],true) || !$c['raw'] || !$c['inbound'])throw new RuntimeException();
+    if(!in_array((int)($res['http']??0),[404,405],true) || !$c['raw'] || !$c['inbound'] || (int)($c['raw']['expiryTime']??-1)!==$c['expiry'])return false;
     $raw=$c['raw'];
     $raw['totalGB']=$target;
+    $beforeWrite();
     xuiApiRequestForm($s,'POST','/panel/api/inbounds/updateClient/'.rawurlencode($c['id']),[
         'id'=>(string)$c['inbound'],'settings'=>json_encode(['clients'=>[$raw]],JSON_THROW_ON_ERROR)
     ]);
+    return true;
 }
 
 function quotaLive(array $server,string $sub): ?array {
@@ -157,9 +160,10 @@ function quotaOne(array &$job,string $key,?array $p): void {
             }
             if($undo && $c['total']<1024)return;
             $r['target']=$c['total']+($undo?1:-1)*$r['delta'];
-            $r['state']=$undo?'returning':'writing';
-            quotaSave($job);
-            quotaSet($s,$c,$r['target']);
+            if(!quotaSet($s,$c,$r['target'],function()use(&$job,&$r,$undo){
+                $r['state']=$undo?'returning':'writing';
+                quotaSave($job);
+            }))return;
             $c=quotaLive($s,$p['sub_id']);
         }
         if($c && quotaIdentity($c,$s)===$r['identity'] && $c['total']===$r['target']){
